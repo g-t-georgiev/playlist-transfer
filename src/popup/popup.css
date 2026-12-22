@@ -229,6 +229,10 @@
   color: var(--bad);
 }
 
+.pt-notice[data-tone="busy"] {
+  color: var(--muted);
+}
+
 .pt-footer .pt-notice:not(.is-empty) {
   margin-bottom: 10px;
 }

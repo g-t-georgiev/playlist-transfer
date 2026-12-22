@@ -2,6 +2,7 @@ import { saveTextFile } from "../core/save-file.ts";
 import { BackgroundImporter } from "../import/BackgroundImporter.ts";
 import { ImportStore } from "../import/ImportStore.ts";
 import { TabSession } from "../youtube/TabSession.ts";
+import { WAYBACK_ORIGIN, WaybackArchive } from "../youtube/WaybackArchive.ts";
 import { TabClient } from "../youtube/YouTubeClient.ts";
 import { YouTubeLibrary } from "../youtube/YouTubeLibrary.ts";
 import { YouTubeSearch } from "../youtube/YouTubeSearch.ts";
@@ -35,12 +36,26 @@ const findTabId = async () => (await findTab())?.id;
 const session = new TabSession(findTab);
 const client = new TabClient(findTabId);
 
+/** web.archive.org is an optional permission: the browser asks for it at the first lookup. */
+const archiveAccess = { origins: [WAYBACK_ORIGIN] };
+const wayback = new WaybackArchive((url) => fetch(url));
+const videoArchive = {
+  allowed: false,
+  allow: async (): Promise<boolean> =>
+    (videoArchive.allowed ||= await chrome.permissions.request(archiveAccess)),
+  find: (id: string) => wayback.find(id),
+};
+void chrome.permissions.contains(archiveAccess).then((allowed) => {
+  videoArchive.allowed = allowed;
+});
+
 const app = new PopupApp(
   {
     session,
     library: new YouTubeLibrary(client),
     importer: new BackgroundImporter(new ImportStore(), findTabId),
     videoSearch: new YouTubeSearch(client),
+    videoArchive,
     saveFile: saveTextFile,
     openSignIn: () => void session.openSignIn().then(() => close()),
     openUrl: (url) => void chrome.tabs.create({ url }),

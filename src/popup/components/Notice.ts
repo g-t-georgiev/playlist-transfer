@@ -11,7 +11,7 @@ export class Notice implements Component {
     this.clear();
   }
 
-  show(text: string, tone: "good" | "bad"): void {
+  show(text: string, tone: "good" | "bad" | "busy"): void {
     this.element.textContent = text;
     this.element.dataset.tone = tone;
     this.element.classList.remove("is-empty");

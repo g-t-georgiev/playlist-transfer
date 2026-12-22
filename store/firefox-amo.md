@@ -38,7 +38,8 @@ Firefox closes an add-on's window when you choose a file, so importing opens in 
 
 Privacy
 • You sign in on Google's own page. The add-on never asks for your password.
-• It talks only to YouTube, through the YouTube tab you have open. Nothing is sent to the developer or anyone else, and there are no analytics.
+• It talks only to YouTube, through the YouTube tab you have open. Nothing is sent to the developer, and there are no analytics.
+• The one exception is "Look up online", which finds what deleted and private videos were. It sends their video IDs to the Internet Archive's Wayback Machine, and Firefox asks you to allow web.archive.org first.
 • When you use it, it sends YouTube your request and, for an import, the playlist's title, description, privacy setting and videos. That is the "website content" Firefox mentions when you install.
 • To make requests YouTube accepts, it uses your YouTube sign-in cookie (SAPISID) inside the YouTube tab. The cookie is never stored, and is not passed to the rest of the add-on.
 
@@ -65,6 +66,8 @@ Upload these from [`screenshots/`](screenshots/), in this order, with these capt
 Playlist Transfer has no server. Its developer receives no data, and it contains no analytics, advertising or tracking.
 
 What is sent, and where: when you use the add-on, it sends requests to www.youtube.com from the YouTube tab you have open. They ask for your playlists and their videos and, when you import, contain the title, description, privacy setting and videos of the playlist to create or add to. Video thumbnails are loaded from i.ytimg.com, YouTube's image server. YouTube handles this data under Google's own privacy policy.
+
+Wayback Machine: only if you click "Look up online" and allow access to web.archive.org, the add-on sends the IDs of the playlist's deleted and private videos to the Internet Archive's Wayback Machine, to read saved copies of their YouTube pages. The Internet Archive handles these requests under its own privacy policy.
 
 Sign-in: you sign in on Google's page, never in the add-on. To sign its requests the way youtube.com does, the add-on reads YouTube's SAPISID cookie inside the YouTube tab. Only a hash made from it is sent, and only to www.youtube.com, along with the cookies the browser itself adds to any request to YouTube. The add-on does not store or log the cookie.
 
@@ -97,12 +100,13 @@ The add-on is dist/firefox.zip, also unpacked in dist/firefox. Vite bundles the 
 
 COOKIE AND DATA
 src/youtube/page-request.ts is the only code that reads a cookie. It runs in the YouTube tab with scripting.executeScript (world: MAIN), because the page's own configuration (ytcfg) is needed to build a request. It reads SAPISID, makes the same SAPISIDHASH Authorization header that youtube.com makes, sends the request to www.youtube.com, and returns only YouTube's answer. The cookie is not returned, stored or logged.
-Everything sent goes to YouTube and only when the user opens the popup, exports or imports. data_collection_permissions declares websiteContent for this. The developer receives nothing.
+Everything else sent goes to YouTube and only when the user opens the popup, exports or imports. The exception is "Look up online": with the optional host permission https://web.archive.org/*, requested when the user clicks it, the popup sends the IDs of deleted and private videos to the Wayback Machine's CDX API and reads saved watch pages (src/youtube/WaybackArchive.ts, parsed with DOMParser, nothing executed). data_collection_permissions declares websiteContent for this. The developer receives nothing.
 
 PERMISSIONS
 - www.youtube.com: to send those requests from the YouTube tab.
 - scripting: to run the function above in that tab.
 - storage: storage.session only, to share an import's progress between the background script and the popup.
+- web.archive.org (optional, requested on first use): for "Look up online", which reads saved copies of deleted videos' pages.
 
 HOW TO TEST
 1. Sign in to youtube.com with an account that has a playlist, and reload the tab.

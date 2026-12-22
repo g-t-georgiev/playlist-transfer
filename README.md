@@ -9,6 +9,7 @@ A browser extension for Chrome, Edge, Brave and Firefox that exports a YouTube p
 - You sign in on Google's own page. The extension never sees your password.
 - It works through your open YouTube tab. To make requests YouTube accepts, it reads YouTube's `SAPISID` sign-in cookie inside that tab. The cookie is never stored and is sent nowhere but YouTube.
 - Export files stay on your computer. The extension has no server, and its developer receives nothing.
+- **Look up online** (for deleted and private videos) is the only thing that goes anywhere else: it sends those videos' IDs to the Internet Archive's Wayback Machine (web.archive.org), after your browser asks you to allow it.
 - Firefox says at install that the extension shares **website content**. That is what it sends to YouTube: your requests, and the playlists you import.
 - It uses YouTube's internal web API, which is undocumented, so a change at YouTube can break it until an update. [Why](docs/decisions.md)
 

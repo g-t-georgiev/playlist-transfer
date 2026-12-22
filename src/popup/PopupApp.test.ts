@@ -46,6 +46,11 @@ function setUp(
   );
   const get = vi.fn<PopupPorts["library"]["get"]>(() => Promise.resolve(playlist));
   const search = vi.fn<PopupPorts["videoSearch"]["search"]>(() => Promise.resolve([]));
+  const archive = {
+    allowed: true,
+    allow: vi.fn<PopupPorts["videoArchive"]["allow"]>(() => Promise.resolve(true)),
+    find: vi.fn<PopupPorts["videoArchive"]["find"]>(() => Promise.resolve(null)),
+  };
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(state) },
@@ -59,6 +64,7 @@ function setUp(
         },
       },
       videoSearch: { search },
+      videoArchive: archive,
       saveFile,
       openSignIn,
       openUrl,
@@ -77,6 +83,7 @@ function setUp(
     openSignIn,
     openUrl,
     search,
+    archive,
     notify: (next: ImportState) => notify(next),
   };
 }
@@ -249,6 +256,70 @@ describe("export", () => {
     await pick("Road trip");
     button("Recover titles").click();
     expect(openRecoverTab).toHaveBeenCalledWith("1");
+  });
+
+  test("a watch history from Google Takeout recovers titles too", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const history = ["aaaaaaaaaa3", "aaaaaaaaaa1", "aaaaaaaaaa2"].map((id, index) => ({
+      header: "YouTube",
+      title: `Watched ${["Night Drive", "Harbour", "Lighthouse"][index]}`,
+      titleUrl: `https://www.youtube.com/watch?v=${id}`,
+      subtitles: [{ name: "Mira" }],
+      time: "2026-05-03T12:00:00.000Z",
+    }));
+    await app.recoverFrom(file(JSON.stringify(history), "watch-history.json"));
+    expect(find(".pt-notice").textContent).toBe("Recovered 1 of 1 from watch-history.json");
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+  });
+
+  test("Look up online fills in what the Wayback Machine knows", async () => {
+    const { app, archive } = setUp();
+    archive.find.mockResolvedValue({
+      title: "Night Drive",
+      channel: "Mira",
+      durationSeconds: 60,
+      seenAt: "2025-01-01T00:00:00.000Z",
+    });
+    await app.start();
+    await pick("Road trip");
+
+    button("Look up online").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-notice").textContent).toBe("Found 1 of 1 in the Wayback Machine"),
+    );
+    expect(archive.find).toHaveBeenCalledWith("aaaaaaaaaa3");
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+    expect(button("Look up online").hidden).toBe(true);
+  });
+
+  test("Look up online says when it finds nothing, or can't ask", async () => {
+    const { app, archive } = setUp();
+    await app.start();
+    await pick("Road trip");
+
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/no copy/));
+
+    archive.find.mockRejectedValueOnce(new Error("The Wayback Machine didn't answer."));
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/didn't answer/));
+
+    archive.allow.mockResolvedValueOnce(false);
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/without access/));
+  });
+
+  test("where the popup can't ask for access, looking up opens a tab on the playlist", async () => {
+    const openRecoverTab = vi.fn();
+    const { app, archive } = setUp({ openRecoverTab });
+    archive.allowed = false;
+    await app.start();
+    await pick("Road trip");
+    button("Look up online").click();
+    expect(openRecoverTab).toHaveBeenCalledWith("1");
+    expect(archive.allow).not.toHaveBeenCalled();
   });
 
   test("a tab opened to recover titles starts on that playlist", async () => {
