@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Check, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: bun run check
+      - run: bun run test
+      - run: bunx playwright install --with-deps chromium
+      # Builds the extension, then loads it in Chromium.
+      - run: bun run test:e2e
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension
+          retention-days: 7
+          path: |
+            dist/chromium
+            dist/firefox

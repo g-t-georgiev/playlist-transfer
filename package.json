@@ -1,0 +1,28 @@
+{
+  "name": "playlist-transfer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Export a YouTube playlist to a file, and import it into another account.",
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev --open /demo/",
+    "build": "bun build/build.ts",
+    "build:watch": "bun build/build.ts --watch",
+    "check": "vp check",
+    "fix": "vp check --fix",
+    "test": "vp test run",
+    "test:watch": "vp test watch",
+    "test:e2e": "bun run build && playwright test",
+    "prepare": "vp config --no-agent"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.6.12",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.1.2",
+    "vite-plus": "^1.11.1"
+  },
+  "packageManager": "bun@1.4.5"
+}
