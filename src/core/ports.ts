@@ -5,6 +5,7 @@ export interface PopupPorts {
   session: SessionProvider;
   library: PlaylistLibrary;
   importer: Importer;
+  videoSearch: VideoSearch;
   saveFile(name: string, contents: string): void;
   openSignIn(): void;
   /** Opens a page in a new tab: a playlist, or a site to look up a lost video on. */
@@ -22,6 +23,12 @@ export interface SessionProvider {
 export interface PlaylistLibrary {
   list(): Promise<PlaylistSummary[]>;
   get(id: string, onProgress?: (loaded: number) => void): Promise<Playlist>;
+}
+
+/** Finds videos, e.g. another upload of one that was deleted. */
+export interface VideoSearch {
+  /** The first videos found, best match first. */
+  search(query: string): Promise<Video[]>;
 }
 
 export interface ImportRequest {

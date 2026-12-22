@@ -4,6 +4,7 @@ import {
   createButton,
   createElement,
   createIcon,
+  errorText,
   formatDuration,
   type Component,
 } from "./dom.ts";
@@ -14,6 +15,8 @@ interface Row {
   /** Null for a deleted or private video, which can't be selected. */
   checkbox: HTMLInputElement | null;
   searchText: string;
+  /** The deleted or private video this one stands in for. */
+  replaces?: ListedVideo;
 }
 
 type SelectableRow = Row & { checkbox: HTMLInputElement };
@@ -24,7 +27,12 @@ export interface VideoListOptions {
   onChange: () => void;
   /** Offers to recover what deleted and private videos were, from an earlier export. */
   onRecover?: () => void;
+  /** Lets the user swap a deleted or private video the list knows the title of for another upload. */
+  searchVideos?: (query: string) => Promise<Video[]>;
 }
+
+/** How many search results to offer as replacements. */
+const REPLACEMENTS_SHOWN = 5;
 
 /** Sites that may still know a deleted or private video by its ID, when YouTube no longer says what it was. */
 export const lookupLinks = (id: string): { name: string; url: string }[] => [
@@ -63,6 +71,8 @@ export class VideoList implements Component {
   readonly #count = createElement("span");
   readonly #empty = createElement("p", { className: "pt-videos-empty", text: "No video matches" });
   readonly #recoverButton: HTMLButtonElement | null;
+  readonly #unavailableBar: HTMLElement | null = null;
+  readonly #unavailableCount = createElement("span");
 
   constructor(videos: ListedVideo[], options: VideoListOptions) {
     this.#options = options;
@@ -85,13 +95,14 @@ export class VideoList implements Component {
 
     const { onRecover } = options;
     this.#recoverButton = onRecover ? createButton("Recover titles", "link", onRecover) : null;
+    this.#unavailableBar = this.#createUnavailableBar();
 
     this.element.append(
       createElement("div", { className: "pt-videos-header" }, [
         createElement("label", { className: "pt-select-all" }, [this.#selectAll, this.#count]),
         search,
       ]),
-      ...this.#createUnavailableBar(),
+      ...(this.#unavailableBar ? [this.#unavailableBar] : []),
       list,
       this.#empty,
     );
@@ -148,26 +159,136 @@ export class VideoList implements Component {
     return this.#rows.filter(({ checkbox }) => checkbox === null);
   }
 
-  #createRow(video: ListedVideo): Row {
+  #createRow(video: ListedVideo, replaces?: ListedVideo): Row {
     const checkbox = createElement("input", { attributes: { type: "checkbox" } });
     checkbox.checked = true;
 
-    const element = createElement("li", {}, [
-      createElement("label", { className: "pt-video", attributes: { title: video.title } }, [
-        checkbox,
-        this.#createThumbnail(video),
-        createElement("span", { className: "pt-video-text" }, [
-          createElement("span", { className: "pt-video-title", text: video.title }),
-          createElement("span", { className: "pt-video-channel", text: video.channel }),
+    const note: HTMLElement[] = [];
+    if (replaces) {
+      const undo = createButton("Undo", "link", () =>
+        this.#swap(row, this.#createUnavailableRow(replaces)),
+      );
+      undo.setAttribute("aria-label", `Undo replacing ${replaces.lastKnown?.title ?? replaces.id}`);
+      note.push(
+        createElement("span", { className: "pt-video-channel pt-video-replaces" }, [
+          `Replaces ${replaces.lastKnown?.title ?? replaces.id} · `,
+          undo,
         ]),
-        createElement("span", {
-          className: "pt-video-duration",
-          text: formatDuration(video.durationSeconds),
-        }),
-      ]),
+      );
+    }
+    const element = createElement("li", {}, [
+      createElement(
+        "label",
+        {
+          className: replaces ? "pt-video is-replacement" : "pt-video",
+          attributes: { title: video.title },
+        },
+        [
+          checkbox,
+          this.#createThumbnail(video),
+          createElement("span", { className: "pt-video-text" }, [
+            createElement("span", { className: "pt-video-title", text: video.title }),
+            createElement("span", { className: "pt-video-channel", text: video.channel }),
+            ...note,
+          ]),
+          createElement("span", {
+            className: "pt-video-duration",
+            text: formatDuration(video.durationSeconds),
+          }),
+        ],
+      ),
     ]);
     const searchText = `${video.title} ${video.channel} ${video.id}`.toLocaleLowerCase();
-    return { video, element, checkbox, searchText };
+    const row: Row = { video, element, checkbox, searchText, ...(replaces && { replaces }) };
+    return row;
+  }
+
+  /** Puts `next` where `row` is, in the list and on screen. */
+  #swap(row: Row, next: Row): void {
+    const index = this.#rows.indexOf(row);
+    if (index === -1) return;
+    this.#rows[index] = next;
+    row.element.replaceWith(next.element);
+    this.#applyVisibility();
+    this.#options.onChange();
+  }
+
+  /** Searches YouTube for the title a deleted or private video had, and offers what it finds. */
+  async #findReplacement(
+    row: Row,
+    known: KnownVideo,
+    search: (query: string) => Promise<Video[]>,
+  ): Promise<void> {
+    const open = row.element.querySelector(".pt-replacements");
+    if (open) {
+      open.remove();
+      return;
+    }
+    const panel = createElement("div", {
+      className: "pt-replacements",
+      attributes: {
+        role: "group",
+        "aria-label": `Replacements for ${known.title}`,
+        "aria-live": "polite",
+      },
+    });
+    const more = createButton("More on YouTube", "link", () =>
+      this.#options.openUrl(searchUrl(known)),
+    );
+    panel.append(
+      createElement("p", { className: "pt-replacements-status", text: "Searching YouTube…" }),
+    );
+    row.element.append(panel);
+
+    let found: Video[];
+    try {
+      found = await search(`${known.title} ${known.channel}`.trim());
+    } catch (error) {
+      panel.replaceChildren(
+        createElement("p", { className: "pt-replacements-status", text: errorText(error) }),
+        more,
+      );
+      return;
+    }
+    const listed = new Set(this.#rows.map(({ video }) => video.id));
+    const offers = found.filter(({ id }) => !listed.has(id)).slice(0, REPLACEMENTS_SHOWN);
+    if (offers.length === 0) {
+      panel.replaceChildren(
+        createElement("p", { className: "pt-replacements-status", text: "Nothing new found." }),
+        more,
+      );
+      return;
+    }
+    panel.replaceChildren(
+      createElement(
+        "ul",
+        {},
+        offers.map((video) => {
+          const use = createButton("Use this", "secondary", () =>
+            this.#swap(row, this.#createRow({ ...video, available: true }, row.video)),
+          );
+          use.setAttribute("aria-label", `Use ${video.title}`);
+          return createElement(
+            "li",
+            { className: "pt-replacement", attributes: { title: video.title } },
+            [
+              this.#createThumbnail({ ...video, available: true }),
+              createElement("span", { className: "pt-video-text" }, [
+                createElement("span", { className: "pt-video-title", text: video.title }),
+                createElement("span", {
+                  className: "pt-video-channel",
+                  text: [video.channel, formatDuration(video.durationSeconds)]
+                    .filter(Boolean)
+                    .join(" · "),
+                }),
+              ]),
+              use,
+            ],
+          );
+        }),
+      ),
+      more,
+    );
   }
 
   #createUnavailableRow(video: ListedVideo): Row {
@@ -186,7 +307,16 @@ export class VideoList implements Component {
     const id = createElement("code", { className: "pt-video-id", text: video.id });
     const copy = createButton(COPY_LABEL, "link", () => void this.#copy(id, copy));
     const actions = [copy];
-    if (known) {
+    const { searchVideos } = this.#options;
+    if (known && searchVideos) {
+      actions.push(
+        createButton(
+          "Find replacement",
+          "link",
+          () => void this.#findReplacement(row, known, searchVideos),
+        ),
+      );
+    } else if (known) {
       actions.push(
         createButton("Search YouTube", "link", () => this.#options.openUrl(searchUrl(known))),
       );
@@ -248,24 +378,21 @@ export class VideoList implements Component {
   }
 
   /** Says how many videos are gone, offers to recover what they were, and lets the list show only those. */
-  #createUnavailableBar(): HTMLElement[] {
-    const count = this.#unavailable.length;
-    if (count === 0) return [];
+  #createUnavailableBar(): HTMLElement | null {
+    if (this.#unavailable.length === 0) return null;
     const toggle = createButton("Show only these", "link", () => {
       this.#onlyUnavailable = !this.#onlyUnavailable;
       toggle.textContent = this.#onlyUnavailable ? "Show all" : "Show only these";
       this.#applyVisibility();
     });
-    return [
-      createElement("div", { className: "pt-videos-unavailable" }, [
-        createIcon("warning"),
-        createElement("span", { text: `${countVideos(count)} deleted or private` }),
-        createElement("span", { className: "pt-videos-unavailable-actions" }, [
-          ...(this.#recoverButton ? [this.#recoverButton] : []),
-          toggle,
-        ]),
+    return createElement("div", { className: "pt-videos-unavailable" }, [
+      createIcon("warning"),
+      this.#unavailableCount,
+      createElement("span", { className: "pt-videos-unavailable-actions" }, [
+        ...(this.#recoverButton ? [this.#recoverButton] : []),
+        toggle,
       ]),
-    ];
+    ]);
   }
 
   #createThumbnail(video: ListedVideo): HTMLElement {
@@ -327,5 +454,8 @@ export class VideoList implements Component {
     this.#selectAll.indeterminate = checked > 0 && checked < selectable.length;
     this.#count.textContent = `${this.selected.length} of ${this.size} selected`;
     if (this.#recoverButton) this.#recoverButton.hidden = this.unknownCount === 0;
+    const lost = this.#unavailable.length;
+    this.#unavailableCount.textContent = `${countVideos(lost)} deleted or private`;
+    if (this.#unavailableBar) this.#unavailableBar.hidden = lost === 0;
   }
 }

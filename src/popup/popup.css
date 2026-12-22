@@ -428,6 +428,55 @@
   font-size: 12px;
 }
 
+/* A replacement says what it stands in for, under its channel. */
+.pt-video.is-replacement {
+  height: auto;
+  min-height: 52px;
+  padding-block: 6px;
+}
+
+.pt-video-replaces .pt-button-link {
+  padding: 0;
+  font-size: 12px;
+}
+
+/* Search results offered for a lost video, under its row. */
+.pt-replacements {
+  margin: 0 16px 8px 44px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.pt-replacements ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pt-replacement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+}
+
+.pt-replacement .pt-button {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.pt-replacements > .pt-button-link {
+  padding: 4px 0 0;
+  font-size: 12px;
+}
+
+.pt-replacements-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .pt-videos-unavailable {
   display: flex;
   flex: none;

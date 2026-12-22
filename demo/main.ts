@@ -4,6 +4,7 @@ import type { SessionState } from "../src/core/ports.ts";
 import { PopupApp, type PopupOptions } from "../src/popup/PopupApp.ts";
 import { createButton, createElement } from "../src/popup/components/dom.ts";
 import { DemoLibrary, type ImportOutcome } from "./DemoLibrary.ts";
+import { DemoSearch } from "./DemoSearch.ts";
 
 const $ = <E extends HTMLElement>(selector: string): E => {
   const element = document.querySelector<E>(selector);
@@ -38,6 +39,7 @@ async function openPopup(extra: Partial<PopupOptions> = {}): Promise<PopupApp> {
       session: { getState: () => Promise.resolve(session()) },
       library,
       importer: library,
+      videoSearch: new DemoSearch(),
       saveFile: saveTextFile,
       openSignIn: () => {
         closePopup();
