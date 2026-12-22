@@ -82,8 +82,9 @@ export function createMessage(
 export const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "Something went wrong. Try again.";
 
-export const countVideos = (count: number): string =>
-  `${count.toLocaleString("en")} ${count === 1 ? "video" : "videos"}`;
+/** "1 video", "2 videos" or, with a `kind`, "2 new videos". */
+export const countVideos = (count: number, kind = ""): string =>
+  `${count.toLocaleString("en")} ${kind}${count === 1 ? "video" : "videos"}`;
 
 export function formatDuration(seconds: number | null): string {
   if (seconds === null) return "";

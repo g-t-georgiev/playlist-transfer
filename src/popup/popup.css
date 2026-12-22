@@ -27,6 +27,9 @@
   --on-accent: light-dark(#ffffff, #06231a);
   --accent-soft: light-dark(#dcefe7, #1d3a30);
   --bad: light-dark(#a92c1d, #ff9d8d);
+  --warning-bg: light-dark(#fff3c4, #392f0e);
+  --warning-line: light-dark(#d9a400, #a8861f);
+  --warning-icon: light-dark(#7a5b00, #f2cf5b);
 
   box-sizing: border-box;
   display: flex;
@@ -471,7 +474,7 @@
   border-top: 0;
 }
 
-.pt-form-scroll > :is(.pt-file, .pt-field) {
+.pt-form-scroll > :is(.pt-file, .pt-field, .pt-warning, .pt-repeated) {
   flex: none;
   margin: 0 16px;
 }
@@ -549,6 +552,66 @@
 .pt-segments :focus-visible + span {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.pt-segments :disabled {
+  cursor: default;
+}
+
+.pt-privacy:disabled .pt-segments {
+  opacity: 0.6;
+}
+
+.pt-warning {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-line);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  font-size: 13px;
+}
+
+.pt-warning .pt-icon {
+  flex: none;
+  color: var(--warning-icon);
+}
+
+.pt-warning > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pt-warning label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.pt-warning select {
+  padding: 5px 8px;
+}
+
+.pt-repeated {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pt-repeated summary {
+  cursor: pointer;
+}
+
+.pt-popup .pt-repeated ul {
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 6px 0 0 16px;
+}
+
+.pt-repeated li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Messages: hints, errors, sign-in, progress, result */

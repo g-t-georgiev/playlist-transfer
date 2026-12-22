@@ -21,6 +21,8 @@ export class VideoList implements Component {
   });
   readonly #options: VideoListOptions;
   readonly #rows: Row[];
+  #excluded: ReadonlySet<string> = new Set();
+  #query = "";
   readonly #selectAll: HTMLInputElement;
   readonly #count = createElement("span");
   readonly #empty = createElement("p", { className: "pt-videos-empty", text: "No video matches" });
@@ -54,7 +56,22 @@ export class VideoList implements Component {
   }
 
   get selected(): Video[] {
-    return this.#rows.filter(({ checkbox }) => checkbox.checked).map(({ video }) => video);
+    return this.#included.filter(({ checkbox }) => checkbox.checked).map(({ video }) => video);
+  }
+
+  /** How many videos the list has, without excluded ones. */
+  get size(): number {
+    return this.#included.length;
+  }
+
+  /** Takes the videos with these IDs out of the list. Ticks are kept for when they come back. */
+  exclude(ids: ReadonlySet<string>): void {
+    this.#excluded = ids;
+    this.#applyVisibility();
+  }
+
+  get #included(): Row[] {
+    return this.#rows.filter(({ video }) => !this.#excluded.has(video.id));
   }
 
   #createRow(video: ListedVideo): Row {
@@ -113,8 +130,15 @@ export class VideoList implements Component {
   }
 
   #filter(value: string): void {
-    const query = value.trim().toLocaleLowerCase();
-    for (const row of this.#rows) row.element.hidden = !row.searchText.includes(query);
+    this.#query = value.trim().toLocaleLowerCase();
+    this.#applyVisibility();
+  }
+
+  #applyVisibility(): void {
+    for (const { video, element, searchText } of this.#rows) {
+      element.hidden = this.#excluded.has(video.id) || !searchText.includes(this.#query);
+    }
+    this.element.hidden = this.#rows.length > 0 && this.size === 0;
     this.#empty.hidden = this.#rows.some((row) => !row.element.hidden);
     this.#update();
   }
@@ -130,6 +154,6 @@ export class VideoList implements Component {
     this.#selectAll.disabled = selectable.length === 0;
     this.#selectAll.checked = checked > 0 && checked === selectable.length;
     this.#selectAll.indeterminate = checked > 0 && checked < selectable.length;
-    this.#count.textContent = `${this.selected.length} of ${this.#rows.length} selected`;
+    this.#count.textContent = `${this.selected.length} of ${this.size} selected`;
   }
 }

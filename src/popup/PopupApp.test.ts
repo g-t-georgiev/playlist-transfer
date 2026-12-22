@@ -32,17 +32,17 @@ function setUp(
   const dismiss = vi.fn<Importer["dismiss"]>(() => Promise.resolve());
   const saveFile = vi.fn<PopupPorts["saveFile"]>();
   const openSignIn = vi.fn<PopupPorts["openSignIn"]>();
+  const list = vi.fn<PopupPorts["library"]["list"]>(() =>
+    Promise.resolve([
+      { id: "1", title: "Road trip", videoCount: 3, savedFrom: null, canAdd: true },
+      { id: "2", title: "Sourdough", videoCount: 5, savedFrom: "Crumb & Crust", canAdd: false },
+    ]),
+  );
+  const get = vi.fn<PopupPorts["library"]["get"]>(() => Promise.resolve(playlist));
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(state) },
-      library: {
-        list: () =>
-          Promise.resolve([
-            { id: "1", title: "Road trip", videoCount: 3, savedFrom: null },
-            { id: "2", title: "Sourdough", videoCount: 5, savedFrom: "Crumb & Crust" },
-          ]),
-        get: () => Promise.resolve(playlist),
-      },
+      library: { list, get },
       importer: {
         start,
         dismiss,
@@ -61,6 +61,8 @@ function setUp(
   document.body.replaceChildren(app.element);
   return {
     app,
+    list,
+    get,
     start,
     dismiss,
     saveFile,
@@ -88,6 +90,13 @@ const pick = async (title: string) => {
     ?.click();
   await vi.waitFor(() => find(".pt-videos"));
 };
+
+const titleField = () => find<HTMLInputElement>(".pt-form input[required]");
+const setTitle = (title: string) => {
+  titleField().value = title;
+  titleField().dispatchEvent(new Event("input"));
+};
+const notice = () => find(".pt-warning");
 
 beforeEach(() => document.body.replaceChildren());
 
@@ -137,28 +146,27 @@ describe("import", () => {
     await app.openFile(file());
     expect(selectedTab()).toBe("Import");
 
-    const title = find<HTMLInputElement>(".pt-form input[required]");
-    expect(title.value).toBe("Road trip");
-    title.value = "Coast";
+    expect(titleField().value).toBe("Road trip");
+    setTitle("Coast");
+    await vi.waitFor(() => button("Import 3 videos"));
     find<HTMLInputElement>('.pt-form [value="private"]').click();
     find(".pt-form .pt-video input").click();
     button("Import 2 videos").click();
     expect(start.mock.calls[0]![0]).toMatchObject({
-      title: "Coast",
-      description: "Windows down",
-      privacy: "private",
-      videos: [{ title: "Lighthouse" }, { title: "Private video" }],
+      draft: {
+        title: "Coast",
+        description: "Windows down",
+        privacy: "private",
+        videos: [{ title: "Lighthouse" }, { title: "Private video" }],
+      },
+      addTo: null,
     });
 
-    notify({ status: "running", title: "Coast", privacy: "private", total: 2, done: 1 });
+    const subject = { title: "Coast", privacy: "private", isExisting: false } as const;
+    notify({ ...subject, status: "running", total: 2, done: 1 });
     expect(visiblePanel().textContent).toContain("1 of 2 videos");
     const skipped = [video("aaaaaaaaaa3", "Private video")];
-    notify({
-      status: "done",
-      title: "Coast",
-      privacy: "private",
-      result: { url: "https://x", added: 1, skipped },
-    });
+    notify({ ...subject, status: "done", result: { url: "https://x", added: 1, skipped } });
     expect(visiblePanel().textContent).toContain("1 video added, private playlist");
     expect(visiblePanel().textContent).toContain("1 video skipped");
     button("Import another").click();
@@ -170,12 +178,13 @@ describe("import", () => {
     start.mockRejectedValueOnce(new Error("Another import is still running"));
     await app.start();
     await app.openFile(file());
-    find<HTMLInputElement>(".pt-form input[required]").value = "Coast";
+    setTitle("Coast");
+    await vi.waitFor(() => button("Import 3 videos"));
     button("Import 3 videos").click();
     await vi.waitFor(() =>
       expect(visiblePanel().textContent).toContain("Another import is still running"),
     );
-    expect(find<HTMLInputElement>(".pt-form input[required]").value).toBe("Coast");
+    expect(titleField().value).toBe("Coast");
   });
 
   test("reopening the popup picks up an import that stopped early", async () => {
@@ -183,6 +192,7 @@ describe("import", () => {
       status: "done",
       title: "Coast",
       privacy: "private",
+      isExisting: false,
       result: {
         url: "https://x",
         added: 50,
@@ -227,5 +237,100 @@ describe("import", () => {
     button("Import").click();
     button("Choose file").click();
     expect(openImportTab).toHaveBeenCalledOnce();
+  });
+});
+
+describe("import with the name of an existing playlist", () => {
+  const extended = () =>
+    file(
+      new PlaylistFile({
+        ...playlist,
+        description: "From the file",
+        privacy: "private",
+        videos: [...playlist.videos, video("aaaaaaaaaa4", "New one")],
+      }).serialize(),
+    );
+  const description = () => find<HTMLTextAreaElement>(".pt-form textarea");
+
+  test("adds only the videos it doesn't have, and keeps its details", async () => {
+    const { app, start } = setUp();
+    await app.start();
+    await app.openFile(extended());
+    await vi.waitFor(() => button("Add 1 new video"));
+
+    expect(notice().textContent).toContain("You already have a playlist called “Road trip”");
+    expect(find(".pt-repeated").textContent).toContain("3 videos already in this playlist");
+    expect(description().value).toBe("Windows down");
+    expect(description().disabled).toBe(true);
+    expect(find<HTMLFieldSetElement>(".pt-form fieldset").disabled).toBe(true);
+
+    button("Add 1 new video").click();
+    expect(start.mock.calls[0]![0]).toMatchObject({
+      // The file's details, in case this fails and the user renames it.
+      draft: { description: "From the file", privacy: "private", videos: [{ title: "New one" }] },
+      addTo: "1",
+    });
+  });
+
+  test("another title turns it back into a new playlist", async () => {
+    const { app } = setUp();
+    await app.start();
+    await app.openFile(extended());
+    await vi.waitFor(() => button("Add 1 new video"));
+    setTitle("Road trip 2");
+    expect(button("Import 4 videos").disabled).toBe(false);
+    expect(notice().hidden).toBe(true);
+    expect(find(".pt-repeated").hidden).toBe(true);
+    expect(description().value).toBe("From the file");
+    expect(description().disabled).toBe(false);
+  });
+
+  test("has nothing to do when every video is there already", async () => {
+    const { app } = setUp();
+    await app.start();
+    await app.openFile(file());
+    await vi.waitFor(() => button("Nothing new to add"));
+    expect(button("Nothing new to add").disabled).toBe(true);
+  });
+
+  test("ignores playlists the user can't add to", async () => {
+    const { app } = setUp();
+    await app.start();
+    await app.openFile(file());
+    setTitle("Sourdough");
+    await vi.waitFor(() => button("Import 3 videos"));
+    expect(notice().hidden).toBe(true);
+  });
+
+  test("lets the user choose between playlists that share the name", async () => {
+    const { app, list, get, start } = setUp();
+    const summary = { title: "Road trip", videoCount: 1, savedFrom: null, canAdd: true };
+    list.mockResolvedValue([
+      { ...summary, id: "1" },
+      { ...summary, id: "9" },
+    ]);
+    get.mockImplementation((id) =>
+      Promise.resolve(id === "9" ? { ...playlist, videos: [] } : playlist),
+    );
+    await app.start();
+    await app.openFile(file());
+    await vi.waitFor(() => button("Nothing new to add"));
+    const select = find<HTMLSelectElement>(".pt-warning select");
+    select.selectedIndex = 1;
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => button("Add 3 new videos"));
+    button("Add 3 new videos").click();
+    expect(start.mock.calls[0]![0].addTo).toBe("9");
+  });
+
+  test("waits when the playlists can't be checked, until a retry works", async () => {
+    const { app, list } = setUp();
+    await app.start();
+    list.mockRejectedValueOnce(new Error("Offline"));
+    await app.openFile(extended());
+    await vi.waitFor(() => expect(notice().textContent).toContain("Offline"));
+    expect(button("Import 4 videos").disabled).toBe(true);
+    button("Try again").click();
+    await vi.waitFor(() => button("Add 1 new video"));
   });
 });

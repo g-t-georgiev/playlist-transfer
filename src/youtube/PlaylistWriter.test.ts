@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vite-plus/test";
 import type { PlaylistDraft } from "../core/playlist.ts";
-import { PlaylistCreator } from "./PlaylistCreator.ts";
+import { PlaylistWriter } from "./PlaylistWriter.ts";
 import { YouTubeError, type YouTubeClient } from "./YouTubeClient.ts";
 
 const draftOf = (...ids: string[]): PlaylistDraft => ({
@@ -27,12 +27,15 @@ function setUp(deleted: string[] = []) {
         .map((videoId) => ({ playlistEditVideoAddedResultData: { videoId } })),
     });
   });
-  const creator = new PlaylistCreator({ request }, () => Promise.resolve());
+  const writer = new PlaylistWriter({ request }, () => Promise.resolve());
   const onProgress = vi.fn(() => Promise.resolve());
   return {
     request,
     onProgress,
-    create: (draft: PlaylistDraft) => creator.create(draft, onProgress),
+    create: (draft: PlaylistDraft) =>
+      writer.write({ draft, fileName: "", addTo: null }, onProgress),
+    addTo: (addTo: string, draft: PlaylistDraft) =>
+      writer.write({ draft, fileName: "", addTo }, onProgress),
   };
 }
 
@@ -81,4 +84,27 @@ test("fails outright when there is no playlist", async () => {
   const { request, create } = setUp();
   request.mockRejectedValueOnce(new YouTubeError("Signed out"));
   await expect(create(draftOf("a"))).rejects.toThrow("Signed out");
+});
+
+test("adds to an existing playlist without creating or changing one", async () => {
+  const { request, addTo } = setUp();
+  expect(await addTo("PLold", draftOf("a", "b"))).toMatchObject({
+    url: "https://www.youtube.com/playlist?list=PLold",
+    added: 2,
+  });
+  expect(request.mock.calls).toEqual([
+    [
+      "browse/edit_playlist",
+      {
+        playlistId: "PLold",
+        actions: ["a", "b"].map((id) => ({ action: "ACTION_ADD_VIDEO", addedVideoId: id })),
+      },
+    ],
+  ]);
+});
+
+test("fails outright when nothing could be added to an existing playlist", async () => {
+  const { request, addTo } = setUp();
+  request.mockRejectedValueOnce(new YouTubeError("Signed out"));
+  await expect(addTo("PLold", draftOf("a"))).rejects.toThrow("Signed out");
 });

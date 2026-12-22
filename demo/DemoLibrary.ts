@@ -1,10 +1,11 @@
-import type { Importer, ImportState, PlaylistLibrary } from "../src/core/ports.ts";
-import type {
-  ListedVideo,
-  Playlist,
-  PlaylistDraft,
-  PlaylistSummary,
-} from "../src/core/playlist.ts";
+import {
+  subjectOf,
+  type Importer,
+  type ImportRequest,
+  type ImportState,
+  type PlaylistLibrary,
+} from "../src/core/ports.ts";
+import type { ListedVideo, Playlist, PlaylistSummary } from "../src/core/playlist.ts";
 
 export type ImportOutcome = "success" | "skips" | "stops" | "fails";
 
@@ -75,6 +76,18 @@ const createEntries = (): Entry[] => [
     savedFrom: null,
     videos: [],
   },
+  // YouTube lets playlists share a name.
+  {
+    id: "dad-films",
+    title: "Watch with Dad",
+    description: "The film nights.",
+    privacy: "unlisted",
+    savedFrom: null,
+    videos: toVideos([
+      ["The Signalman (full film)", "Archive Reels", 5160],
+      ["Building a Canoe, Start to Finish", "Slow Workshop", 3310],
+    ]),
+  },
   {
     id: "lectures",
     title: "Linear algebra, full course",
@@ -113,6 +126,7 @@ export class DemoLibrary implements PlaylistLibrary, Importer {
       title,
       videoCount: videos.length,
       savedFrom,
+      canAdd: savedFrom === null,
     }));
   }
 
@@ -123,9 +137,9 @@ export class DemoLibrary implements PlaylistLibrary, Importer {
     return entry;
   }
 
-  async start(draft: PlaylistDraft, fileName: string): Promise<void> {
+  async start(request: ImportRequest): Promise<void> {
     await wait(300);
-    void this.#run(draft, fileName);
+    void this.#run(request);
   }
 
   current(): Promise<ImportState | null> {
@@ -147,11 +161,13 @@ export class DemoLibrary implements PlaylistLibrary, Importer {
     this.#listener(state);
   }
 
-  async #run(draft: PlaylistDraft, fileName: string): Promise<void> {
-    const { title, privacy, videos } = draft;
+  async #run(request: ImportRequest): Promise<void> {
+    const { draft, addTo } = request;
+    const { videos } = draft;
+    const subject = subjectOf(request);
     if (this.outcome === "fails") {
       const error = "Couldn't reach YouTube. Check your connection.";
-      this.#update({ status: "failed", draft, fileName, error });
+      this.#update({ status: "failed", request, error });
       return;
     }
 
@@ -159,24 +175,20 @@ export class DemoLibrary implements PlaylistLibrary, Importer {
     const end = this.outcome === "stops" ? Math.ceil(total / 2) : total;
     const step = Math.max(1, Math.ceil(total / 12));
     for (let done = 0; done < end; done += step) {
-      this.#update({ status: "running", title, privacy, total, done });
+      this.#update({ ...subject, status: "running", total, done });
       await wait(250);
     }
 
     const skipped = this.outcome === "skips" ? videos.slice(0, 2) : [];
     const added = videos.slice(skipped.length, end);
-    const id = `imported-${this.#entries.length}`;
-    this.#entries.unshift({
+    const id = this.#save(addTo, {
       ...draft,
-      id,
-      savedFrom: null,
       videos: added.map((video) => ({ ...video, available: true })),
     });
     const reason = "YouTube is busy right now. Try again in a few minutes.";
     this.#update({
+      ...subject,
       status: "done",
-      title,
-      privacy,
       result: {
         url: `https://www.youtube.com/playlist?list=${id}`,
         added: added.length,
@@ -184,5 +196,16 @@ export class DemoLibrary implements PlaylistLibrary, Importer {
         ...(end < total && { stopped: { reason, missing: total - end } }),
       },
     });
+  }
+
+  #save(addTo: string | null, playlist: Playlist): string {
+    const existing = this.#entries.find(({ id }) => id === addTo);
+    if (existing) {
+      existing.videos = [...existing.videos, ...playlist.videos];
+      return existing.id;
+    }
+    const id = `imported-${this.#entries.length}`;
+    this.#entries.unshift({ ...playlist, id, savedFrom: null });
+    return id;
   }
 }

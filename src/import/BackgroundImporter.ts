@@ -1,5 +1,4 @@
-import type { PlaylistDraft } from "../core/playlist.ts";
-import type { Importer, ImportState } from "../core/ports.ts";
+import type { Importer, ImportRequest, ImportState } from "../core/ports.ts";
 import type { ImportStore } from "./ImportStore.ts";
 import { KEEP_ALIVE_PORT, type StartImport } from "./messages.ts";
 
@@ -13,11 +12,11 @@ export class BackgroundImporter implements Importer {
     this.#findTabId = findTabId;
   }
 
-  async start(draft: PlaylistDraft, fileName: string): Promise<void> {
+  async start(request: ImportRequest): Promise<void> {
     const tabId = await this.#findTabId();
     if (tabId === undefined) throw new Error("The YouTube tab was closed. Open YouTube again.");
     chrome.runtime.connect({ name: KEEP_ALIVE_PORT });
-    const message: StartImport = { type: "start-import", tabId, draft, fileName };
+    const message: StartImport = { type: "start-import", tabId, request };
     const problem = await chrome.runtime.sendMessage<StartImport, string | null>(message);
     if (problem) throw new Error(problem);
   }

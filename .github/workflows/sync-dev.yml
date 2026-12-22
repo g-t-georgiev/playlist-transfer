@@ -1,8 +1,9 @@
-name: Sync dev with main
+name: sync-dev
 
 # After a release (a dev → main PR merged with a merge commit), main has a commit
 # dev doesn't, so GitHub reports "dev is behind main". Bring dev up to date with
-# main: fast-forward when possible, otherwise merge main into dev.
+# main: fast-forward when possible, otherwise merge main into dev. No pull request
+# from main to dev is needed.
 
 on:
   push:
