@@ -1,0 +1,53 @@
+name: Sync dev with main
+
+# After a release (a dev → main PR merged with a merge commit), main has a commit
+# dev doesn't, so GitHub reports "dev is behind main". Bring dev up to date with
+# main: fast-forward when possible, otherwise merge main into dev.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-dev
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Fast-forward dev to main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Sync
+        run: |
+          set -euo pipefail
+          git fetch origin main dev
+
+          main=$(git rev-parse origin/main)
+          dev=$(git rev-parse origin/dev)
+
+          if git merge-base --is-ancestor "$main" "$dev"; then
+            echo "dev already contains main ($main). Nothing to do."
+          elif git merge-base --is-ancestor "$dev" "$main"; then
+            echo "Fast-forwarding dev ${dev:0:7} → ${main:0:7}"
+            git push origin "$main:refs/heads/dev"
+          else
+            # dev got new commits while the release PR was open: a fast-forward is
+            # impossible, so merge main back into dev instead.
+            echo "dev and main diverged; merging main into dev"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if ! git merge --no-ff --no-edit -m "chore: merge main into dev after release" "$main"; then
+              echo "::error::main does not merge cleanly into dev. Merge it manually."
+              exit 1
+            fi
+            git push origin HEAD:refs/heads/dev
+          fi
