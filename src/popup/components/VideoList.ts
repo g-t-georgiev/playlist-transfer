@@ -27,6 +27,8 @@ export interface VideoListOptions {
   onChange: () => void;
   /** Offers to recover what deleted and private videos were, from an earlier export. */
   onRecover?: () => void;
+  /** Looks deleted and private videos up online. The button waits for it to finish. */
+  onLookUp?: () => Promise<void>;
   /** Lets the user swap a deleted or private video the list knows the title of for another upload. */
   searchVideos?: (query: string) => Promise<Video[]>;
 }
@@ -71,6 +73,7 @@ export class VideoList implements Component {
   readonly #count = createElement("span");
   readonly #empty = createElement("p", { className: "pt-videos-empty", text: "No video matches" });
   readonly #recoverButton: HTMLButtonElement | null;
+  readonly #lookUpButton: HTMLButtonElement | null = null;
   readonly #unavailableBar: HTMLElement | null = null;
   readonly #unavailableCount = createElement("span");
 
@@ -95,6 +98,17 @@ export class VideoList implements Component {
 
     const { onRecover } = options;
     this.#recoverButton = onRecover ? createButton("Recover titles", "link", onRecover) : null;
+    const { onLookUp } = options;
+    if (onLookUp) {
+      const lookUp = createButton("Look up online", "link", () => {
+        lookUp.disabled = true;
+        void onLookUp().finally(() => {
+          lookUp.disabled = false;
+        });
+      });
+      lookUp.title = "Search the Wayback Machine for saved copies of their pages";
+      this.#lookUpButton = lookUp;
+    }
     this.#unavailableBar = this.#createUnavailableBar();
 
     this.element.append(
@@ -128,7 +142,14 @@ export class VideoList implements Component {
 
   /** Deleted and private videos that no export has said anything about yet. */
   get unknownCount(): number {
-    return this.#unavailable.filter(({ video }) => video.lastKnown === undefined).length;
+    return this.unknownIds.length;
+  }
+
+  /** The IDs of deleted and private videos that no export has said anything about yet. */
+  get unknownIds(): string[] {
+    return this.#unavailable
+      .filter(({ video }) => video.lastKnown === undefined)
+      .map(({ video }) => video.id);
   }
 
   /** Takes the videos with these IDs out of the list. Ticks are kept for when they come back. */
@@ -390,6 +411,7 @@ export class VideoList implements Component {
       this.#unavailableCount,
       createElement("span", { className: "pt-videos-unavailable-actions" }, [
         ...(this.#recoverButton ? [this.#recoverButton] : []),
+        ...(this.#lookUpButton ? [this.#lookUpButton] : []),
         toggle,
       ]),
     ]);
@@ -454,6 +476,7 @@ export class VideoList implements Component {
     this.#selectAll.indeterminate = checked > 0 && checked < selectable.length;
     this.#count.textContent = `${this.selected.length} of ${this.size} selected`;
     if (this.#recoverButton) this.#recoverButton.hidden = this.unknownCount === 0;
+    if (this.#lookUpButton) this.#lookUpButton.hidden = this.unknownCount === 0;
     const lost = this.#unavailable.length;
     this.#unavailableCount.textContent = `${countVideos(lost)} deleted or private`;
     if (this.#unavailableBar) this.#unavailableBar.hidden = lost === 0;

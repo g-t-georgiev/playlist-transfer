@@ -1,4 +1,5 @@
 import { PlaylistFile } from "../../core/PlaylistFile.ts";
+import { readKnownVideos } from "../../core/recovery.ts";
 import type { Playlist, PlaylistSummary } from "../../core/playlist.ts";
 import type { PopupPorts } from "../../core/ports.ts";
 import {
@@ -30,7 +31,7 @@ export class ExportView implements Component {
     attributes: {
       type: "file",
       accept: ".json,application/json",
-      "aria-label": "Earlier export of this playlist",
+      "aria-label": "Earlier export of this playlist, or YouTube watch history",
     },
   });
   readonly #picker = new PlaylistPicker((summary) => void this.#load(summary));
@@ -115,6 +116,7 @@ export class ExportView implements Component {
           this.#update();
         },
         onRecover: () => this.#chooseRecoveryFile(summary),
+        onLookUp: () => this.#lookUp(summary),
         searchVideos: (query) => this.#ports.videoSearch.search(query),
       });
       this.#body.replaceChildren(this.#videoList.element);
@@ -143,19 +145,63 @@ export class ExportView implements Component {
     const list = this.#videoList;
     if (!list) return;
     try {
-      const { knownVideos } = PlaylistFile.parse(await file.text());
+      const knownVideos = readKnownVideos(await file.text());
       const missing = list.unknownCount;
       const recovered = list.recover(knownVideos);
       if (recovered > 0) {
         this.#notice.show(`Recovered ${recovered} of ${missing} from ${file.name}`, "good");
       } else {
         this.#notice.show(
-          "That file doesn't say what the missing videos were. Try an export from before they went missing.",
+          "That file doesn't say what the missing videos were. Try an export from before they went missing, or your watch history from Google Takeout.",
           "bad",
         );
       }
     } catch (error) {
       this.#notice.show(errorText(error), "bad");
+    }
+  }
+
+  /**
+   * Asks the Wayback Machine about each video no file has recovered, one at a time:
+   * it answers slowly and turns away many requests at once.
+   */
+  async #lookUp(summary: PlaylistSummary): Promise<void> {
+    const list = this.#videoList;
+    const archive = this.#ports.videoArchive;
+    if (!list) return;
+    // Firefox closes the popup for a permission prompt too: the tab can ask instead.
+    if (!archive.allowed && this.#options.openRecoverTab) {
+      this.#options.openRecoverTab(summary.id);
+      return;
+    }
+    if (!(await archive.allow())) {
+      this.#notice.show("The Wayback Machine can't be searched without access to it.", "bad");
+      return;
+    }
+    const ids = list.unknownIds;
+    let found = 0;
+    for (const [index, id] of ids.entries()) {
+      if (this.#videoList !== list) return;
+      this.#notice.show(`Searching the Wayback Machine… ${index + 1} of ${ids.length}`, "busy");
+      try {
+        const known = await archive.find(id);
+        if (known && list.recover(new Map([[id, known]])) > 0) found++;
+      } catch (error) {
+        this.#notice.show(
+          found > 0 ? `Found ${found} of ${ids.length}. ${errorText(error)}` : errorText(error),
+          "bad",
+        );
+        return;
+      }
+    }
+    if (this.#videoList !== list) return;
+    if (found > 0) {
+      this.#notice.show(`Found ${found} of ${ids.length} in the Wayback Machine`, "good");
+    } else {
+      this.#notice.show(
+        "The Wayback Machine has no copy that says what they were. Try your watch history from Google Takeout.",
+        "bad",
+      );
     }
   }
 
