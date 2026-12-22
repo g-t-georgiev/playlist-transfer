@@ -45,6 +45,7 @@ function setUp(
     ]),
   );
   const get = vi.fn<PopupPorts["library"]["get"]>(() => Promise.resolve(playlist));
+  const search = vi.fn<PopupPorts["videoSearch"]["search"]>(() => Promise.resolve([]));
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(state) },
@@ -57,6 +58,7 @@ function setUp(
           notify = listener;
         },
       },
+      videoSearch: { search },
       saveFile,
       openSignIn,
       openUrl,
@@ -74,6 +76,7 @@ function setUp(
     saveFile,
     openSignIn,
     openUrl,
+    search,
     notify: (next: ImportState) => notify(next),
   };
 }
@@ -163,6 +166,70 @@ describe("export", () => {
       available: false,
       lastKnown: { title: "Night Drive", seenAt: "2026-05-03T12:00:00.000Z" },
     });
+  });
+
+  /** Opens Road trip and recovers its private video's title from an older export. */
+  async function recovered(app: PopupApp): Promise<void> {
+    await app.start();
+    await pick("Road trip");
+    const older = new PlaylistFile({
+      ...playlist,
+      videos: [{ ...video("aaaaaaaaaa3", "Night Drive"), available: true }],
+    }).serialize(new Date("2026-05-03T12:00:00Z"));
+    await app.recoverFrom(file(older, "old.playlist.json"));
+  }
+
+  test("a recovered video can be swapped for another upload, and the swap undone", async () => {
+    const { app, search, saveFile } = setUp();
+    search.mockResolvedValue([
+      video("aaaaaaaaaa1", "Harbour"),
+      video("cccccccccc1", "Night Drive (Remastered)"),
+      video("cccccccccc2", "Night Drive, live"),
+    ]);
+    await recovered(app);
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[aria-label="Use Night Drive (Remastered)"]')).not.toBeNull(),
+    );
+    expect(search).toHaveBeenCalledWith("Night Drive Mira");
+    // Videos already in the playlist aren't offered.
+    expect(document.querySelector('[aria-label="Use Harbour"]')).toBeNull();
+
+    find('[aria-label="Use Night Drive (Remastered)"]').click();
+    expect(document.querySelector(".is-unavailable")).toBeNull();
+    expect(find(".pt-videos-unavailable").hidden).toBe(true);
+    expect(find(".is-replacement").textContent).toContain("Replaces Night Drive");
+
+    button("Export 3 videos").click();
+    const { draft } = PlaylistFile.parse(saveFile.mock.calls[0]![1]);
+    expect(draft.videos.map(({ id }) => id)).toEqual(["aaaaaaaaaa1", "aaaaaaaaaa2", "cccccccccc1"]);
+
+    find('[aria-label="Undo replacing Night Drive"]').click();
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+    expect(find(".pt-videos-unavailable").hidden).toBe(false);
+  });
+
+  test("a search that fails or finds nothing says so", async () => {
+    const { app, search, openUrl } = setUp();
+    search.mockRejectedValueOnce(new Error("YouTube is busy right now."));
+    await recovered(app);
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-replacements").textContent).toContain("YouTube is busy"),
+    );
+    button("Find replacement").click();
+    expect(document.querySelector(".pt-replacements")).toBeNull();
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-replacements").textContent).toContain("Nothing new found."),
+    );
+    button("More on YouTube").click();
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://www.youtube.com/results?search_query=Night%20Drive%20Mira",
+    );
   });
 
   test("a file that doesn't know the lost videos says so", async () => {

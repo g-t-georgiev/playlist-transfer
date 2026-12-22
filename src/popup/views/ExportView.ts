@@ -115,6 +115,7 @@ export class ExportView implements Component {
           this.#update();
         },
         onRecover: () => this.#chooseRecoveryFile(summary),
+        searchVideos: (query) => this.#ports.videoSearch.search(query),
       });
       this.#body.replaceChildren(this.#videoList.element);
     } catch (error) {

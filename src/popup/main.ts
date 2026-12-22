@@ -4,6 +4,7 @@ import { ImportStore } from "../import/ImportStore.ts";
 import { TabSession } from "../youtube/TabSession.ts";
 import { TabClient } from "../youtube/YouTubeClient.ts";
 import { YouTubeLibrary } from "../youtube/YouTubeLibrary.ts";
+import { YouTubeSearch } from "../youtube/YouTubeSearch.ts";
 import { PopupApp } from "./PopupApp.ts";
 
 /**
@@ -32,12 +33,14 @@ const recoverPlaylist = params.get("playlist") ?? undefined;
 const findTabId = async () => (await findTab())?.id;
 
 const session = new TabSession(findTab);
+const client = new TabClient(findTabId);
 
 const app = new PopupApp(
   {
     session,
-    library: new YouTubeLibrary(new TabClient(findTabId)),
+    library: new YouTubeLibrary(client),
     importer: new BackgroundImporter(new ImportStore(), findTabId),
+    videoSearch: new YouTubeSearch(client),
     saveFile: saveTextFile,
     openSignIn: () => void session.openSignIn().then(() => close()),
     openUrl: (url) => void chrome.tabs.create({ url }),
