@@ -43,7 +43,12 @@ async function openPopup(): Promise<PopupApp> {
         closePopup();
         showSignInPage();
       },
-      openPlaylist: (url) => {
+      openUrl: (url) => {
+        // Look-up sites are real, so they open for real.
+        if (!url.startsWith("https://www.youtube.com/")) {
+          window.open(url, "_blank", "noopener");
+          return;
+        }
         closePopup();
         showYouTubePage(url.replace("https://www.", ""));
       },

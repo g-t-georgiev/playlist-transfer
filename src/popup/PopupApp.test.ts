@@ -32,6 +32,7 @@ function setUp(
   const dismiss = vi.fn<Importer["dismiss"]>(() => Promise.resolve());
   const saveFile = vi.fn<PopupPorts["saveFile"]>();
   const openSignIn = vi.fn<PopupPorts["openSignIn"]>();
+  const openUrl = vi.fn<PopupPorts["openUrl"]>();
   const list = vi.fn<PopupPorts["library"]["list"]>(() =>
     Promise.resolve([
       { id: "1", title: "Road trip", videoCount: 3, savedFrom: null, canAdd: true },
@@ -53,7 +54,7 @@ function setUp(
       },
       saveFile,
       openSignIn,
-      openPlaylist: () => {},
+      openUrl,
       thumbnailUrl: () => null,
     },
     options,
@@ -67,6 +68,7 @@ function setUp(
     dismiss,
     saveFile,
     openSignIn,
+    openUrl,
     notify: (next: ImportState) => notify(next),
   };
 }
@@ -136,6 +138,55 @@ describe("export", () => {
     search.dispatchEvent(new Event("input"));
     find(".pt-select-all input").click();
     expect(button("Export 1 video").disabled).toBe(false);
+  });
+
+  test("a deleted or private video shows its ID and where to look it up", async () => {
+    const { app, openUrl } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const row = find(".pt-video.is-unavailable");
+    expect(row.querySelector("input")).toBeNull();
+    expect(find(".pt-video-id").textContent).toBe("aaaaaaaaaa3");
+
+    button("Wayback Machine").click();
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://web.archive.org/web/*/https://www.youtube.com/watch?v=aaaaaaaaaa3",
+    );
+    button("Google").click();
+    expect(openUrl).toHaveBeenLastCalledWith("https://www.google.com/search?q=%22aaaaaaaaaa3%22");
+
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    button("Copy ID").click();
+    expect(writeText).toHaveBeenCalledWith("aaaaaaaaaa3");
+    await vi.waitFor(() => button("Copied"));
+  });
+
+  test("where the clipboard is refused, Copy ID leaves the ID selected", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Not allowed"));
+    document.execCommand = vi.fn(() => false);
+    button("Copy ID").click();
+    await vi.waitFor(() => button("ID selected"));
+    expect(getSelection()?.toString()).toBe("aaaaaaaaaa3");
+  });
+
+  test("the list can show only the deleted and private videos", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>(".pt-videos-list li")].filter((row) => !row.hidden)
+        .length;
+    expect(find(".pt-videos-unavailable").textContent).toContain("1 video deleted or private");
+    expect(shown()).toBe(3);
+
+    button("Show only these").click();
+    expect(shown()).toBe(1);
+    expect(button("Export 2 videos").disabled).toBe(false);
+    button("Show all").click();
+    expect(shown()).toBe(3);
   });
 });
 
