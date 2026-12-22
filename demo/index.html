@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Playlist Transfer demo</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link rel="stylesheet" href="/src/popup/popup.css" />
+    <link rel="stylesheet" href="./demo.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main class="layout">
+      <section class="browser" aria-label="Mock browser window">
+        <div class="toolbar">
+          <output class="address" data-testid="address"></output>
+          <button
+            type="button"
+            id="extension-icon"
+            aria-label="Playlist Transfer"
+            aria-expanded="false"
+            aria-controls="popup"
+          >
+            <img src="/assets/icon.svg" alt="" width="22" height="22" />
+          </button>
+        </div>
+        <div class="viewport">
+          <div class="page" id="page"></div>
+          <div id="popup" class="popup-frame" hidden></div>
+        </div>
+      </section>
+
+      <form class="controls" id="controls">
+        <h1>Playlist Transfer</h1>
+        <p>
+          The real popup with a made-up account. Click its icon in the toolbar to open or close it.
+        </p>
+
+        <fieldset>
+          <legend>You are</legend>
+          <label><input type="radio" name="session" value="signed-in" checked />Signed in</label>
+          <label><input type="radio" name="session" value="signed-out" />Signed out</label>
+          <label><input type="radio" name="session" value="elsewhere" />Not on YouTube</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Clicking the Import tab</legend>
+          <label>
+            <input type="radio" name="importEntry" value="start-screen" checked />Shows a start
+            screen
+          </label>
+          <label
+            ><input type="radio" name="importEntry" value="picker" />Opens the file picker</label
+          >
+        </fieldset>
+
+        <fieldset>
+          <legend>The next import</legend>
+          <label><input type="radio" name="outcome" value="success" checked />Succeeds</label>
+          <label><input type="radio" name="outcome" value="skips" />Skips two videos</label>
+          <label><input type="radio" name="outcome" value="stops" />Stops halfway</label>
+          <label><input type="radio" name="outcome" value="fails" />Fails</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Theme</legend>
+          <label><input type="radio" name="theme" value="light dark" checked />System</label>
+          <label><input type="radio" name="theme" value="light" />Light</label>
+          <label><input type="radio" name="theme" value="dark" />Dark</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Import without exporting first</legend>
+          <button type="button" data-file="sample">Use a sample file</button>
+          <button type="button" data-file="sameName">
+            Use a file named like a playlist you have
+          </button>
+          <button type="button" data-file="broken">Use a broken file</button>
+        </fieldset>
+      </form>
+    </main>
+  </body>
+</html>
