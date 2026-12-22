@@ -36,7 +36,7 @@ const app = new PopupApp(
     importer: new BackgroundImporter(new ImportStore(), findTabId),
     saveFile: saveTextFile,
     openSignIn: () => void session.openSignIn().then(() => close()),
-    openPlaylist: (url) => void chrome.tabs.create({ url }),
+    openUrl: (url) => void chrome.tabs.create({ url }),
     thumbnailUrl: ({ id }) => `https://i.ytimg.com/vi/${id}/default.jpg`,
   },
   {

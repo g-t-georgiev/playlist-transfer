@@ -80,6 +80,7 @@ export class ExportView implements Component {
       this.#playlist = playlist;
       this.#videoList = new VideoList(playlist.videos, {
         thumbnailUrl: this.#ports.thumbnailUrl,
+        openUrl: this.#ports.openUrl,
         onChange: () => {
           this.#notice.clear();
           this.#update();

@@ -7,7 +7,8 @@ export interface PopupPorts {
   importer: Importer;
   saveFile(name: string, contents: string): void;
   openSignIn(): void;
-  openPlaylist(url: string): void;
+  /** Opens a page in a new tab: a playlist, or a site to look up a lost video on. */
+  openUrl: (url: string) => void;
   /** Null shows a placeholder. */
   thumbnailUrl: (video: Video) => string | null;
 }

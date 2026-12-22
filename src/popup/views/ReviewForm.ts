@@ -82,7 +82,7 @@ export class ReviewForm implements Component<HTMLFormElement> {
     });
     this.#videoList = new VideoList(
       draft.videos.map((video) => ({ ...video, available: true })),
-      { thumbnailUrl: ports.thumbnailUrl, onChange: () => this.#update() },
+      { thumbnailUrl: ports.thumbnailUrl, openUrl: ports.openUrl, onChange: () => this.#update() },
     );
     const notice = new Notice();
     if (error) notice.show(error, "bad");

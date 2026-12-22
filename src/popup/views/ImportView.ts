@@ -139,7 +139,7 @@ export class ImportView implements Component {
     const message = createMessage(stopped ? "warning" : "check", heading, text, [
       createButton("Open playlist", "primary", () => {
         void this.#ports.importer.dismiss();
-        this.#ports.openPlaylist(url);
+        this.#ports.openUrl(url);
       }),
       createButton("Import another", "link", () => {
         void this.#ports.importer.dismiss();
