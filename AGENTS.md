@@ -13,6 +13,12 @@ A browser extension (Chromium and Firefox, MV3) that exports YouTube playlists t
 
 Conventional Commits. Scopes in use: `core`, `youtube`, `popup`, `background`, `build`, `demo`, `deps`.
 
+## Releases
+
+- Never edit the version or `CHANGELOG.md` by hand. After each merge into `main`, release-please opens or updates a `chore(release): vX.Y.Z` pull request against it. Merging that one (with a merge commit) tags the version and creates the GitHub Release.
+- `feat` raises the minor version, `fix`, `perf` and `revert` the patch. Until 1.0.0, a breaking change raises the minor version too. Other types release nothing.
+- Releases have no files attached, and there are no pre-releases. Where a skill says `extension/CHANGELOG.md` or mentions pre-releases, this section wins.
+
 ## Architecture
 
 - `src/core`: playlists, the export file format, and `ports.ts`, the interfaces the popup needs. No browser-extension or YouTube code.
