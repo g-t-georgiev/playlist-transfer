@@ -31,7 +31,9 @@ export function createManifest(target: Target): Record<string, unknown> {
           id: "playlist-transfer@g-t-georgiev.github.io",
           // The first version that reads `data_collection_permissions`, which AMO requires.
           strict_min_version: "140.0",
-          data_collection_permissions: { required: ["none"] },
+          // Mozilla counts everything sent outside the browser, even only to YouTube itself:
+          // playlist details, and requests signed with its cookie.
+          data_collection_permissions: { required: ["websiteContent"] },
         },
         // The same key arrived later on Android.
         gecko_android: { strict_min_version: "142.0" },
