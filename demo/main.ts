@@ -37,6 +37,7 @@ async function openPopup(): Promise<PopupApp> {
     {
       session: { getState: () => Promise.resolve(session()) },
       library,
+      importer: library,
       saveFile: saveTextFile,
       openSignIn: () => {
         closePopup();

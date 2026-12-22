@@ -11,8 +11,8 @@ export function createManifest(target: Target): Record<string, unknown> {
     version: pkg.version,
     description: pkg.description,
     icons: manifestIcons(),
-    // `scripting` reads the signed-in state from the YouTube tab.
-    permissions: ["scripting"],
+    // `scripting` sends requests from the YouTube tab. `storage` tracks a running import.
+    permissions: ["scripting", "storage"],
     host_permissions: ["https://www.youtube.com/*"],
     action: {
       default_title: "Playlist Transfer",

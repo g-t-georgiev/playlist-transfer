@@ -6,7 +6,7 @@ import {
   type PlaylistDraft,
   type Privacy,
 } from "../../core/playlist.ts";
-import type { ImportResult, PopupPorts } from "../../core/ports.ts";
+import type { ImportState, PopupPorts } from "../../core/ports.ts";
 import {
   countVideos,
   createButton,
@@ -38,17 +38,25 @@ export class ImportView implements Component {
   readonly element = createElement("div", { className: "pt-view" });
   readonly #ports: PopupPorts;
   readonly #options: ImportViewOptions;
-  #hasFile = false;
+  #isBusy = false;
 
   constructor(ports: PopupPorts, options: ImportViewOptions) {
     this.#ports = ports;
     this.#options = options;
     this.#showStart();
+    ports.importer.onChange((state) => this.#showImport(state));
   }
 
-  /** Whether there is a file under review, or being imported. */
-  get hasFile(): boolean {
-    return this.#hasFile;
+  /** Picks up an import started before the popup was last closed. Returns whether there is one. */
+  async resume(): Promise<boolean> {
+    const state = await this.#ports.importer.current();
+    if (state) this.#showImport(state);
+    return state !== null;
+  }
+
+  /** Whether there is a file under review, an import under way, or an outcome to read. */
+  get isBusy(): boolean {
+    return this.#isBusy;
   }
 
   async openFile(file: File): Promise<void> {
@@ -61,7 +69,7 @@ export class ImportView implements Component {
   }
 
   #showStart(error?: string): void {
-    this.#hasFile = false;
+    this.#isBusy = false;
     const choose = createButton("Choose file", "primary", this.#options.chooseFile);
     const message = createMessage(
       "file",
@@ -80,7 +88,7 @@ export class ImportView implements Component {
   }
 
   #showReview(draft: PlaylistDraft, fileName: string, error?: string): void {
-    this.#hasFile = true;
+    this.#isBusy = true;
 
     const title = createElement("input", {
       className: "pt-input",
@@ -165,41 +173,61 @@ export class ImportView implements Component {
   }
 
   async #import(draft: PlaylistDraft, fileName: string): Promise<void> {
-    const total = draft.videos.length;
-    const bar = createElement("progress", {
-      attributes: { max: String(total), value: "0", "aria-label": "Import progress" },
-    });
-    const status = createElement("p", { text: `0 of ${countVideos(total)} added` });
-    this.element.replaceChildren(
-      createElement("div", { className: "pt-message" }, [
-        createElement("h2", { text: `Creating “${draft.title}”` }),
-        bar,
-        status,
-      ]),
-    );
-
+    this.#showProgress(draft.title, 0, draft.videos.length);
     try {
-      const result = await this.#ports.library.create(draft, (done) => {
-        bar.value = done;
-        status.textContent = `${done} of ${countVideos(total)} added`;
-      });
-      this.#showResult(draft, result);
-      this.#options.onImported();
+      await this.#ports.importer.start(draft, fileName);
     } catch (error) {
       // Back to the form, with the user's edits.
       this.#showReview(draft, fileName, errorText(error));
     }
   }
 
-  #showResult(draft: PlaylistDraft, { url, added, skipped }: ImportResult): void {
-    this.#hasFile = false;
+  #showImport(state: ImportState): void {
+    this.#isBusy = true;
+    switch (state.status) {
+      case "running":
+        this.#showProgress(state.title, state.done, state.total);
+        return;
+      case "failed":
+        this.#showReview(state.draft, state.fileName, state.error);
+        void this.#ports.importer.dismiss();
+        return;
+      case "done":
+        this.#showResult(state);
+        this.#options.onImported();
+    }
+  }
+
+  #showProgress(title: string, done: number, total: number): void {
+    this.element.replaceChildren(
+      createElement("div", { className: "pt-message" }, [
+        createElement("h2", { text: `Creating “${title}”` }),
+        createElement("progress", {
+          attributes: { max: String(total), value: String(done), "aria-label": "Import progress" },
+        }),
+        createElement("p", { text: `${done} of ${countVideos(total)}` }),
+        createElement("p", { text: "You can keep browsing, but leave this YouTube tab open." }),
+      ]),
+    );
+  }
+
+  #showResult({ title, privacy, result }: ImportState & { status: "done" }): void {
+    const { url, added, skipped, stopped } = result;
     const message = createMessage(
-      "check",
-      `“${draft.title}” is on YouTube`,
-      `${countVideos(added)} added, ${PRIVACY_LABELS[draft.privacy].toLowerCase()} playlist.`,
+      stopped ? "warning" : "check",
+      stopped ? `“${title}” is incomplete` : `“${title}” is on YouTube`,
+      stopped
+        ? `${countVideos(added)} added, ${stopped.missing} still missing. ${stopped.reason}`
+        : `${countVideos(added)} added, ${PRIVACY_LABELS[privacy].toLowerCase()} playlist.`,
       [
-        createButton("Open playlist", "primary", () => this.#ports.openPlaylist(url)),
-        createButton("Import another", "link", () => this.#showStart()),
+        createButton("Open playlist", "primary", () => {
+          void this.#ports.importer.dismiss();
+          this.#ports.openPlaylist(url);
+        }),
+        createButton("Import another", "link", () => {
+          void this.#ports.importer.dismiss();
+          this.#showStart();
+        }),
       ],
     );
     message.setAttribute("role", "status");
@@ -207,7 +235,7 @@ export class ImportView implements Component {
       message.append(
         createElement("details", { className: "pt-skipped" }, [
           createElement("summary", {
-            text: `${countVideos(skipped.length)} skipped: no longer on YouTube`,
+            text: `${countVideos(skipped.length)} skipped: no longer available`,
           }),
           createElement(
             "ul",

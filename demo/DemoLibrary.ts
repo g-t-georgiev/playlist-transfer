@@ -1,4 +1,4 @@
-import type { ImportResult, PlaylistLibrary } from "../src/core/ports.ts";
+import type { Importer, ImportState, PlaylistLibrary } from "../src/core/ports.ts";
 import type {
   ListedVideo,
   Playlist,
@@ -6,7 +6,7 @@ import type {
   PlaylistSummary,
 } from "../src/core/playlist.ts";
 
-export type ImportOutcome = "success" | "skips" | "fails";
+export type ImportOutcome = "success" | "skips" | "stops" | "fails";
 
 type Entry = Playlist & { id: string; savedFrom: string | null };
 
@@ -100,8 +100,10 @@ const createEntries = (): Entry[] => [
 ];
 
 /** An account in memory. Imports really add playlists to it, so they show up on the Export tab. */
-export class DemoLibrary implements PlaylistLibrary {
+export class DemoLibrary implements PlaylistLibrary, Importer {
   outcome: ImportOutcome = "success";
+  #state: ImportState | null = null;
+  #listener: (state: ImportState) => void = () => {};
   readonly #entries = createEntries();
 
   async list(): Promise<PlaylistSummary[]> {
@@ -121,30 +123,66 @@ export class DemoLibrary implements PlaylistLibrary {
     return entry;
   }
 
-  async create(draft: PlaylistDraft, onProgress: (done: number) => void): Promise<ImportResult> {
-    const total = draft.videos.length;
-    const step = Math.max(1, Math.ceil(total / 20));
-    for (let done = 0; done < total; done += step) {
-      await wait(110);
-      if (this.outcome === "fails" && done >= total / 2) {
-        throw new Error("YouTube stopped responding, so nothing was saved. Try again.");
-      }
-      onProgress(Math.min(done + step, total));
+  async start(draft: PlaylistDraft, fileName: string): Promise<void> {
+    await wait(300);
+    void this.#run(draft, fileName);
+  }
+
+  current(): Promise<ImportState | null> {
+    return Promise.resolve(this.#state);
+  }
+
+  /** Only the popup opened last is on screen, so only it listens. */
+  onChange(listener: (state: ImportState) => void): void {
+    this.#listener = listener;
+  }
+
+  dismiss(): Promise<void> {
+    this.#state = null;
+    return Promise.resolve();
+  }
+
+  #update(state: ImportState): void {
+    this.#state = state;
+    this.#listener(state);
+  }
+
+  async #run(draft: PlaylistDraft, fileName: string): Promise<void> {
+    const { title, privacy, videos } = draft;
+    if (this.outcome === "fails") {
+      const error = "Couldn't reach YouTube. Check your connection.";
+      this.#update({ status: "failed", draft, fileName, error });
+      return;
     }
 
-    const skipped = this.outcome === "skips" ? draft.videos.slice(0, 2) : [];
-    const videos = draft.videos.slice(skipped.length);
+    const total = videos.length;
+    const end = this.outcome === "stops" ? Math.ceil(total / 2) : total;
+    const step = Math.max(1, Math.ceil(total / 12));
+    for (let done = 0; done < end; done += step) {
+      this.#update({ status: "running", title, privacy, total, done });
+      await wait(250);
+    }
+
+    const skipped = this.outcome === "skips" ? videos.slice(0, 2) : [];
+    const added = videos.slice(skipped.length, end);
     const id = `imported-${this.#entries.length}`;
     this.#entries.unshift({
       ...draft,
       id,
       savedFrom: null,
-      videos: videos.map((video) => ({ ...video, available: true })),
+      videos: added.map((video) => ({ ...video, available: true })),
     });
-    return {
-      url: `https://www.youtube.com/playlist?list=${id}`,
-      added: videos.length,
-      skipped,
-    };
+    const reason = "YouTube is busy right now. Try again in a few minutes.";
+    this.#update({
+      status: "done",
+      title,
+      privacy,
+      result: {
+        url: `https://www.youtube.com/playlist?list=${id}`,
+        added: added.length,
+        skipped,
+        ...(end < total && { stopped: { reason, missing: total - end } }),
+      },
+    });
   }
 }
