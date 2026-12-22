@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { PlaylistFile } from "../core/PlaylistFile.ts";
-import type { ImportResult, PopupPorts, SessionState } from "../core/ports.ts";
-import type { PlaylistDraft } from "../core/playlist.ts";
+import type { Importer, ImportState, PopupPorts, SessionState } from "../core/ports.ts";
 import { PopupApp, type PopupOptions } from "./PopupApp.ts";
 
 const video = (id: string, title: string) => ({ id, title, channel: "Mira", durationSeconds: 60 });
@@ -23,10 +22,14 @@ const file = (contents?: string) =>
     "Road trip.playlist.json",
   );
 
-function setUp(options: PopupOptions = {}, state: SessionState = "signed-in") {
-  const create = vi.fn<
-    (draft: PlaylistDraft, onProgress: (done: number) => void) => Promise<ImportResult>
-  >(({ videos }) => Promise.resolve({ url: "https://x", added: videos.length, skipped: [] }));
+function setUp(
+  options: PopupOptions = {},
+  state: SessionState = "signed-in",
+  ongoing: ImportState | null = null,
+) {
+  let notify: (state: ImportState) => void = () => {};
+  const start = vi.fn<Importer["start"]>(() => Promise.resolve());
+  const dismiss = vi.fn<Importer["dismiss"]>(() => Promise.resolve());
   const saveFile = vi.fn<PopupPorts["saveFile"]>();
   const openSignIn = vi.fn<PopupPorts["openSignIn"]>();
   const app = new PopupApp(
@@ -39,7 +42,14 @@ function setUp(options: PopupOptions = {}, state: SessionState = "signed-in") {
             { id: "2", title: "Sourdough", videoCount: 5, savedFrom: "Crumb & Crust" },
           ]),
         get: () => Promise.resolve(playlist),
-        create,
+      },
+      importer: {
+        start,
+        dismiss,
+        current: () => Promise.resolve(ongoing),
+        onChange: (listener) => {
+          notify = listener;
+        },
       },
       saveFile,
       openSignIn,
@@ -49,7 +59,14 @@ function setUp(options: PopupOptions = {}, state: SessionState = "signed-in") {
     options,
   );
   document.body.replaceChildren(app.element);
-  return { app, create, saveFile, openSignIn };
+  return {
+    app,
+    start,
+    dismiss,
+    saveFile,
+    openSignIn,
+    notify: (next: ImportState) => notify(next),
+  };
 }
 
 const find = <E extends HTMLElement>(selector: string): E => {
@@ -114,8 +131,8 @@ describe("export", () => {
 });
 
 describe("import", () => {
-  test("creates the playlist as edited", async () => {
-    const { app, create } = setUp();
+  test("starts with the playlist as edited, then shows how it went", async () => {
+    const { app, start, notify, dismiss } = setUp();
     await app.start();
     await app.openFile(file());
     expect(selectedTab()).toBe("Import");
@@ -126,25 +143,58 @@ describe("import", () => {
     find<HTMLInputElement>('.pt-form [value="private"]').click();
     find(".pt-form .pt-video input").click();
     button("Import 2 videos").click();
-
-    await vi.waitFor(() => button("Open playlist"));
-    expect(create.mock.calls[0]![0]).toMatchObject({
+    expect(start.mock.calls[0]![0]).toMatchObject({
       title: "Coast",
       description: "Windows down",
       privacy: "private",
       videos: [{ title: "Lighthouse" }, { title: "Private video" }],
     });
+
+    notify({ status: "running", title: "Coast", privacy: "private", total: 2, done: 1 });
+    expect(visiblePanel().textContent).toContain("1 of 2 videos");
+    const skipped = [video("aaaaaaaaaa3", "Private video")];
+    notify({
+      status: "done",
+      title: "Coast",
+      privacy: "private",
+      result: { url: "https://x", added: 1, skipped },
+    });
+    expect(visiblePanel().textContent).toContain("1 video added, private playlist");
+    expect(visiblePanel().textContent).toContain("1 video skipped");
+    button("Import another").click();
+    expect(dismiss).toHaveBeenCalledOnce();
   });
 
-  test("a failed import keeps the edits", async () => {
-    const { app, create } = setUp();
-    create.mockRejectedValueOnce(new Error("YouTube is down"));
+  test("an import that can't start keeps the edits", async () => {
+    const { app, start } = setUp();
+    start.mockRejectedValueOnce(new Error("Another import is still running"));
     await app.start();
     await app.openFile(file());
     find<HTMLInputElement>(".pt-form input[required]").value = "Coast";
     button("Import 3 videos").click();
-    await vi.waitFor(() => expect(visiblePanel().textContent).toContain("YouTube is down"));
+    await vi.waitFor(() =>
+      expect(visiblePanel().textContent).toContain("Another import is still running"),
+    );
     expect(find<HTMLInputElement>(".pt-form input[required]").value).toBe("Coast");
+  });
+
+  test("reopening the popup picks up an import that stopped early", async () => {
+    const { app } = setUp({}, "signed-in", {
+      status: "done",
+      title: "Coast",
+      privacy: "private",
+      result: {
+        url: "https://x",
+        added: 50,
+        skipped: [],
+        stopped: { reason: "YouTube is busy.", missing: 70 },
+      },
+    });
+    await app.start();
+    expect(selectedTab()).toBe("Import");
+    expect(visiblePanel().textContent).toContain(
+      "50 videos added, 70 still missing. YouTube is busy.",
+    );
   });
 
   test("a broken file explains itself", async () => {

@@ -5,10 +5,52 @@ import {
   test as base,
   type BrowserContext,
   type Page,
+  type Request,
   type Worker,
 } from "@playwright/test";
 
 const EXTENSION = fileURLToPath(new URL("../dist/chromium", import.meta.url));
+
+const MISSING = "missing0000";
+
+/** A tiny YouTube: one playlist to read, and imports that lose the video `MISSING`. */
+function answer(request: Request): object {
+  const body = request.postDataJSON() as {
+    browseId?: string;
+    actions?: { addedVideoId: string }[];
+  };
+  // Every request must be signed the way YouTube expects.
+  if (!/^SAPISIDHASH \d+_[0-9a-f]{40}$/.test(request.headers().authorization ?? "")) return {};
+  if (request.url().includes("playlist/create")) return { playlistId: "PLnew" };
+  if (request.url().includes("edit_playlist")) {
+    return {
+      status: "STATUS_SUCCEEDED",
+      playlistEditResults: (body.actions ?? [])
+        .map((action) => action.addedVideoId)
+        .filter((videoId) => videoId !== MISSING)
+        .map((videoId) => ({ playlistEditVideoAddedResultData: { videoId } })),
+    };
+  }
+  if (body.browseId === "FEplaylist_aggregation") {
+    const title = { content: "Road trip" };
+    const card = { contentId: "PL1", metadata: { lockupMetadataViewModel: { title } } };
+    return { contents: { itemSectionRenderer: { contents: [{ lockupViewModel: card }] } } };
+  }
+  return {
+    metadata: { playlistMetadataRenderer: { title: "Road trip" } },
+    contents: {
+      playlistVideoListRenderer: {
+        contents: ["present0000", MISSING].map((videoId) => ({
+          playlistVideoRenderer: {
+            videoId,
+            isPlayable: true,
+            title: { simpleText: `Video ${videoId}` },
+          },
+        })),
+      },
+    },
+  };
+}
 
 /** The built extension in a real Chromium. YouTube is a stub, so tests need no network or account. */
 const test = base.extend<{ context: BrowserContext; worker: Worker }>({
@@ -19,10 +61,16 @@ const test = base.extend<{ context: BrowserContext; worker: Worker }>({
       args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
     });
     await context.route(/^https?:/, (route) => {
-      const loggedIn = route.request().url().includes("signed-in");
+      const request = route.request();
+      if (request.url().includes("/youtubei/v1/")) return route.fulfill({ json: answer(request) });
+      const loggedIn = request.url().includes("signed-in");
+      const config = { LOGGED_IN: loggedIn, INNERTUBE_CONTEXT: { client: {} } };
       return route.fulfill({
         contentType: "text/html",
-        body: `<script>ytcfg = { get: (key) => ({ LOGGED_IN: ${loggedIn} })[key] }</script>`,
+        body: `<script>
+          document.cookie = "SAPISID=stub; path=/";
+          ytcfg = { get: (key) => (${JSON.stringify(config)})[key] };
+        </script>`,
       });
     });
     await use(context);
@@ -74,9 +122,29 @@ test("signed out: signing in goes to Google and returns to the same page", async
   expect(back.searchParams.get("next")).toBe("https://www.youtube.com/playlist?list=PL1");
 });
 
-test("signed in: shows the tabs", async ({ context, worker }) => {
+test("exports a playlist, then imports the file while the popup is closed", async ({
+  context,
+  worker,
+}) => {
   const page = await context.newPage();
   await page.goto("https://www.youtube.com/?signed-in");
-  const popup = await openPopup(context, worker, page);
-  await expect(popup.getByRole("tab", { name: "Export" })).toBeVisible();
+  let popup = await openPopup(context, worker, page);
+
+  await popup.getByRole("tab", { name: "Export" }).click();
+  await popup.getByRole("combobox").click();
+  await popup.getByRole("option", { name: "Road trip" }).click();
+  const download = popup.waitForEvent("download");
+  await popup.getByRole("button", { name: "Export 2 videos" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Road trip.playlist.json");
+
+  await popup.getByRole("tab", { name: "Import" }).click();
+  await popup.locator("input[type=file]").setInputFiles(await file.path());
+  await popup.getByRole("button", { name: "Import 2 videos" }).click();
+  await expect(popup.getByRole("heading", { name: /Road trip/ })).toBeVisible();
+  await popup.close();
+
+  popup = await openPopup(context, worker, page);
+  await expect(popup.getByText("1 video added, private playlist.")).toBeVisible();
+  await expect(popup.getByText("1 video skipped")).toBeVisible();
 });

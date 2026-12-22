@@ -70,6 +70,7 @@ export class PopupApp implements Component {
       switch (await this.#ports.session.getState()) {
         case "signed-in":
           this.#content.replaceChildren(this.#tabs.element);
+          if (await this.#importView.resume()) this.#tabs.select("import");
           await this.#exportView.refresh();
           return;
         case "signed-out":
@@ -108,7 +109,7 @@ export class PopupApp implements Component {
 
   #requestTab(name: TabName): void {
     const pickFirst = name === "import" && this.#options.importEntry === "picker";
-    if (pickFirst && !this.#importView.hasFile) this.#fileInput.click();
+    if (pickFirst && !this.#importView.isBusy) this.#fileInput.click();
     else this.#tabs.select(name);
   }
 }
