@@ -27,6 +27,7 @@ Conventional Commits. Scopes in use: `core`, `youtube`, `popup`, `background`, `
 - `src/import`: hands an import from the popup to the background and shares its progress through `chrome.storage.session`.
 - `src/background`: enables the toolbar button on YouTube tabs only, and runs imports.
 - `build`: `ExtensionBuilder` bundles each entry point with Vite and packs `dist/<target>/` and `dist/<target>.zip`.
+- `store`: the store listing's text and screenshots. `bun run store:screenshots` renders them from the demo; redo them after a UI change.
 - `demo`: a mock browser window around the real popup, with an in-memory account.
 
 Only `main.ts` files create the concrete classes and wire them together.
