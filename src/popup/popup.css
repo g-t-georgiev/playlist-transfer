@@ -431,8 +431,9 @@
 .pt-videos-unavailable {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   margin: 0;
   padding: 6px 16px;
   border-top: 1px solid var(--warning-line);
@@ -447,8 +448,14 @@
   color: var(--warning-icon);
 }
 
-.pt-videos-unavailable span {
-  flex: 1;
+.pt-videos-unavailable > span:first-of-type {
+  flex: 1 0 auto;
+}
+
+.pt-videos-unavailable-actions {
+  display: flex;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .pt-videos-unavailable .pt-button-link {

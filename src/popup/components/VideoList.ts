@@ -1,4 +1,4 @@
-import type { ListedVideo, Video } from "../../core/playlist.ts";
+import type { KnownVideo, ListedVideo, Video } from "../../core/playlist.ts";
 import {
   countVideos,
   createButton,
@@ -16,10 +16,14 @@ interface Row {
   searchText: string;
 }
 
+type SelectableRow = Row & { checkbox: HTMLInputElement };
+
 export interface VideoListOptions {
   thumbnailUrl: (video: Video) => string | null;
   openUrl: (url: string) => void;
   onChange: () => void;
+  /** Offers to recover what deleted and private videos were, from an earlier export. */
+  onRecover?: () => void;
 }
 
 /** Sites that may still know a deleted or private video by its ID, when YouTube no longer says what it was. */
@@ -31,7 +35,18 @@ export const lookupLinks = (id: string): { name: string; url: string }[] => [
   { name: "Google", url: `https://www.google.com/search?q=${encodeURIComponent(`"${id}"`)}` },
 ];
 
+/** YouTube's search for another upload of a lost video. */
+export const searchUrl = ({ title, channel }: KnownVideo): string =>
+  `https://www.youtube.com/results?search_query=${encodeURIComponent(`${title} ${channel}`.trim())}`;
+
 const COPY_LABEL = "Copy ID";
+
+const formatDate = (iso: string): string =>
+  new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
+
+/** Whether `next` says more, or more recently, than `current`. */
+const isNewer = (next: KnownVideo, current: KnownVideo | undefined): boolean =>
+  current === undefined || (next.seenAt ?? "") > (current.seenAt ?? "");
 
 /** The videos to export or import, each with a checkbox. Unticking replaces a remove button, so it can be undone. */
 export class VideoList implements Component {
@@ -47,6 +62,7 @@ export class VideoList implements Component {
   readonly #selectAll: HTMLInputElement;
   readonly #count = createElement("span");
   readonly #empty = createElement("p", { className: "pt-videos-empty", text: "No video matches" });
+  readonly #recoverButton: HTMLButtonElement | null;
 
   constructor(videos: ListedVideo[], options: VideoListOptions) {
     this.#options = options;
@@ -67,6 +83,9 @@ export class VideoList implements Component {
     list.addEventListener("change", () => this.#changed());
     this.#empty.hidden = true;
 
+    const { onRecover } = options;
+    this.#recoverButton = onRecover ? createButton("Recover titles", "link", onRecover) : null;
+
     this.element.append(
       createElement("div", { className: "pt-videos-header" }, [
         createElement("label", { className: "pt-select-all" }, [this.#selectAll, this.#count]),
@@ -79,13 +98,26 @@ export class VideoList implements Component {
     this.#update();
   }
 
+  /** The ticked videos. */
   get selected(): Video[] {
     return this.#included.filter(({ checkbox }) => checkbox?.checked).map(({ video }) => video);
+  }
+
+  /** The ticked videos and, in their places, the deleted and private ones: what an export keeps. */
+  get kept(): ListedVideo[] {
+    return this.#included
+      .filter(({ checkbox }) => checkbox === null || checkbox.checked)
+      .map(({ video }) => video);
   }
 
   /** How many videos the list has, without excluded ones. */
   get size(): number {
     return this.#included.length;
+  }
+
+  /** Deleted and private videos that no export has said anything about yet. */
+  get unknownCount(): number {
+    return this.#unavailable.filter(({ video }) => video.lastKnown === undefined).length;
   }
 
   /** Takes the videos with these IDs out of the list. Ticks are kept for when they come back. */
@@ -94,8 +126,26 @@ export class VideoList implements Component {
     this.#applyVisibility();
   }
 
+  /** Shows what deleted and private videos were. Returns how many it says something new about. */
+  recover(known: ReadonlyMap<string, KnownVideo>): number {
+    let recovered = 0;
+    for (const row of this.#unavailable) {
+      const info = known.get(row.video.id);
+      if (!info || !isNewer(info, row.video.lastKnown)) continue;
+      if (row.video.lastKnown === undefined) recovered++;
+      row.video = { ...row.video, lastKnown: info };
+      this.#fillUnavailableRow(row);
+    }
+    this.#applyVisibility();
+    return recovered;
+  }
+
   get #included(): Row[] {
     return this.#rows.filter(({ video }) => !this.#excluded.has(video.id));
+  }
+
+  get #unavailable(): Row[] {
+    return this.#rows.filter(({ checkbox }) => checkbox === null);
   }
 
   #createRow(video: ListedVideo): Row {
@@ -120,29 +170,65 @@ export class VideoList implements Component {
     return { video, element, checkbox, searchText };
   }
 
-  /** YouTube keeps only the ID of a deleted or private video: show it, and where to find out what it was. */
   #createUnavailableRow(video: ListedVideo): Row {
+    const row: Row = { video, element: createElement("li"), checkbox: null, searchText: "" };
+    this.#fillUnavailableRow(row);
+    return row;
+  }
+
+  /**
+   * YouTube keeps only the ID of a deleted or private video. Shows it, what an earlier
+   * export said the video was, and where to find out more.
+   */
+  #fillUnavailableRow(row: Row): void {
+    const { video } = row;
+    const known = video.lastKnown;
     const id = createElement("code", { className: "pt-video-id", text: video.id });
     const copy = createButton(COPY_LABEL, "link", () => void this.#copy(id, copy));
-    const links = lookupLinks(video.id).map(({ name, url }) => {
+    const actions = [copy];
+    if (known) {
+      actions.push(
+        createButton("Search YouTube", "link", () => this.#options.openUrl(searchUrl(known))),
+      );
+    }
+    for (const { name, url } of lookupLinks(video.id)) {
       const link = createButton(name, "link", () => this.#options.openUrl(url));
       link.setAttribute("aria-label", `Look up ${video.id} on ${name}`);
-      return link;
-    });
+      actions.push(link);
+    }
 
-    const element = createElement("li", {}, [
-      createElement("div", { className: "pt-video is-unavailable" }, [
-        createElement("span", { className: "pt-checkbox-space" }),
-        this.#createThumbnail(video),
-        createElement("span", { className: "pt-video-text" }, [
-          createElement("span", { className: "pt-video-title", text: video.title }),
-          createElement("span", { className: "pt-video-channel" }, ["Unavailable · ID ", id]),
-          createElement("span", { className: "pt-video-lookup" }, [copy, ...links]),
-        ]),
-      ]),
-    ]);
-    const searchText = `${video.title} ${video.id}`.toLocaleLowerCase();
-    return { video, element, checkbox: null, searchText };
+    const title = known?.title ?? video.title;
+    const seen = known?.seenAt ? `seen ${formatDate(known.seenAt)}` : "from an export";
+    const duration = formatDuration(known?.durationSeconds ?? null);
+    // The channel can be long: it comes last in its line, so only it gets cut short.
+    const details = known
+      ? [
+          createElement("span", {
+            className: "pt-video-channel",
+            text: ["Unavailable", known.channel].filter(Boolean).join(" · "),
+          }),
+          createElement("span", { className: "pt-video-channel" }, ["ID ", id, ` · ${seen}`]),
+        ]
+      : [createElement("span", { className: "pt-video-channel" }, ["Unavailable · ID ", id])];
+    row.element.replaceChildren(
+      createElement(
+        "div",
+        {
+          className: "pt-video is-unavailable",
+          attributes: { title: [title, duration].filter(Boolean).join(" · ") },
+        },
+        [
+          createElement("span", { className: "pt-checkbox-space" }),
+          this.#createThumbnail(video),
+          createElement("span", { className: "pt-video-text" }, [
+            createElement("span", { className: "pt-video-title", text: title }),
+            ...details,
+            createElement("span", { className: "pt-video-lookup" }, actions),
+          ]),
+        ],
+      ),
+    );
+    row.searchText = `${title} ${known?.channel ?? ""} ${video.id}`.toLocaleLowerCase();
   }
 
   /** Some browsers refuse the clipboard to a popup: then the ID is left selected, ready to copy with the keyboard. */
@@ -161,9 +247,9 @@ export class VideoList implements Component {
     }, 2000);
   }
 
-  /** Says how many videos are gone, and lets the list show only those. */
+  /** Says how many videos are gone, offers to recover what they were, and lets the list show only those. */
   #createUnavailableBar(): HTMLElement[] {
-    const count = this.#rows.filter(({ checkbox }) => checkbox === null).length;
+    const count = this.#unavailable.length;
     if (count === 0) return [];
     const toggle = createButton("Show only these", "link", () => {
       this.#onlyUnavailable = !this.#onlyUnavailable;
@@ -174,7 +260,10 @@ export class VideoList implements Component {
       createElement("div", { className: "pt-videos-unavailable" }, [
         createIcon("warning"),
         createElement("span", { text: `${countVideos(count)} deleted or private` }),
-        toggle,
+        createElement("span", { className: "pt-videos-unavailable-actions" }, [
+          ...(this.#recoverButton ? [this.#recoverButton] : []),
+          toggle,
+        ]),
       ]),
     ];
   }
@@ -197,10 +286,9 @@ export class VideoList implements Component {
   }
 
   /** The rows "select all" acts on: with a filter, only those it shows. */
-  get #selectable(): (Row & { checkbox: HTMLInputElement })[] {
+  get #selectable(): SelectableRow[] {
     return this.#rows.filter(
-      (row): row is Row & { checkbox: HTMLInputElement } =>
-        row.checkbox !== null && !row.element.hidden,
+      (row): row is SelectableRow => row.checkbox !== null && !row.element.hidden,
     );
   }
 
@@ -238,5 +326,6 @@ export class VideoList implements Component {
     this.#selectAll.checked = checked > 0 && checked === selectable.length;
     this.#selectAll.indeterminate = checked > 0 && checked < selectable.length;
     this.#count.textContent = `${this.selected.length} of ${this.size} selected`;
+    if (this.#recoverButton) this.#recoverButton.hidden = this.unknownCount === 0;
   }
 }

@@ -140,7 +140,7 @@ test("exports a playlist, then imports the file while the popup is closed", asyn
   expect(file.suggestedFilename()).toBe("Road trip.playlist.json");
 
   await popup.getByRole("tab", { name: "Import" }).click();
-  await popup.locator("input[type=file]").setInputFiles(await file.path());
+  await popup.getByLabel("Playlist file").setInputFiles(await file.path());
   // The account still has the exported playlist, so the import needs another name.
   await expect(popup.getByRole("button", { name: "Nothing new to add" })).toBeDisabled();
   await popup.getByLabel("Title").fill("Coast");
@@ -157,7 +157,7 @@ test("exports a playlist, then imports the file while the popup is closed", asyn
   const contents = JSON.parse(await readFile(await file.path(), "utf8"));
   const { videos } = contents;
   videos.push({ ...videos[0], id: "brandnew000", title: "Brand new" });
-  await popup.locator("input[type=file]").setInputFiles({
+  await popup.getByLabel("Playlist file").setInputFiles({
     name: "Road trip.playlist.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(contents)),

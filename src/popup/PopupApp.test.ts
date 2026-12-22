@@ -16,11 +16,16 @@ const playlist = {
   ],
 };
 
-const file = (contents?: string) =>
-  new File(
-    [contents ?? new PlaylistFile({ ...playlist, videos: playlist.videos }).serialize()],
-    "Road trip.playlist.json",
-  );
+/** The playlist's videos as a file from before one of them went private. */
+const exported = playlist.videos.map(({ id, title, channel, durationSeconds }) => ({
+  id,
+  title,
+  channel,
+  durationSeconds,
+}));
+
+const file = (contents?: string, name = "Road trip.playlist.json") =>
+  new File([contents ?? new PlaylistFile({ ...playlist, videos: exported }).serialize()], name);
 
 function setUp(
   options: PopupOptions = {},
@@ -112,7 +117,7 @@ test("signed out: offers Google's sign-in instead of the tabs", async () => {
 });
 
 describe("export", () => {
-  test("the button waits for a playlist, then exports only ticked, available videos", async () => {
+  test("the button waits for a playlist, then exports ticked videos and keeps lost ones by ID", async () => {
     const { app, saveFile } = setUp();
     await app.start();
     expect(find<HTMLButtonElement>(".pt-footer button").disabled).toBe(true);
@@ -126,7 +131,64 @@ describe("export", () => {
     expect(name).toBe("Road trip.playlist.json");
     const { draft } = PlaylistFile.parse(contents);
     expect(draft).toMatchObject({ title: "Road trip", privacy: "unlisted" });
-    expect(draft.videos.map(({ title }) => title)).toEqual(["Lighthouse"]);
+    expect(draft.videos.map(({ title, available }) => [title, available])).toEqual([
+      ["Lighthouse", true],
+      ["Private video", false],
+    ]);
+    expect(find(".pt-notice").textContent).toContain("1 video deleted or private kept by ID");
+  });
+
+  test("an earlier export recovers what a lost video was, and the next export keeps it", async () => {
+    const { app, saveFile } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const older = new PlaylistFile({
+      ...playlist,
+      videos: [{ ...video("aaaaaaaaaa3", "Night Drive"), available: true }],
+    }).serialize(new Date("2026-05-03T12:00:00Z"));
+
+    await app.recoverFrom(file(older, "old.playlist.json"));
+    expect(find(".pt-notice").textContent).toBe("Recovered 1 of 1 from old.playlist.json");
+    const row = find(".pt-video.is-unavailable");
+    expect(row.querySelector(".pt-video-title")?.textContent).toBe("Night Drive");
+    expect(row.textContent).toContain("ID aaaaaaaaaa3 · seen May 3, 2026");
+    expect(document.querySelector<HTMLElement>("button:not([hidden])")?.textContent).not.toBe(
+      "Recover titles",
+    );
+
+    button("Export 2 videos").click();
+    const { draft } = PlaylistFile.parse(saveFile.mock.calls[0]![1]);
+    expect(draft.videos[2]).toMatchObject({
+      id: "aaaaaaaaaa3",
+      available: false,
+      lastKnown: { title: "Night Drive", seenAt: "2026-05-03T12:00:00.000Z" },
+    });
+  });
+
+  test("a file that doesn't know the lost videos says so", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const other = new PlaylistFile({ ...playlist, videos: [video("bbbbbbbbbb1", "Other")] });
+    await app.recoverFrom(file(other.serialize()));
+    expect(find(".pt-notice").textContent).toMatch(/doesn't say what the missing videos were/);
+    expect(button("Recover titles").hidden).toBe(false);
+  });
+
+  test("where the popup can't survive a file picker, recovering opens a tab on the playlist", async () => {
+    const openRecoverTab = vi.fn();
+    const { app } = setUp({ openRecoverTab });
+    await app.start();
+    await pick("Road trip");
+    button("Recover titles").click();
+    expect(openRecoverTab).toHaveBeenCalledWith("1");
+  });
+
+  test("a tab opened to recover titles starts on that playlist", async () => {
+    const { app, get } = setUp({ initialPlaylist: "1" });
+    await app.start();
+    await vi.waitFor(() => find(".pt-video.is-unavailable"));
+    expect(get).toHaveBeenCalledWith("1", expect.any(Function));
   });
 
   test("select all only touches the videos a filter shows", async () => {
@@ -191,6 +253,15 @@ describe("export", () => {
 });
 
 describe("import", () => {
+  test("a file's deleted and private videos show their IDs but aren't imported", async () => {
+    const { app } = setUp();
+    await app.start();
+    await app.openFile(file(new PlaylistFile(playlist).serialize()));
+    expect(find(".pt-video-id").textContent).toBe("aaaaaaaaaa3");
+    setTitle("Coast");
+    await vi.waitFor(() => button("Import 2 videos"));
+  });
+
   test("starts with the playlist as edited, then shows how it went", async () => {
     const { app, start, notify, dismiss } = setUp();
     await app.start();
@@ -275,7 +346,7 @@ describe("import", () => {
   test("in picker mode the tab opens the file picker and stays on Export", async () => {
     const { app } = setUp({ importEntry: "picker" });
     await app.start();
-    const click = vi.spyOn(find<HTMLInputElement>('input[type="file"]'), "click");
+    const click = vi.spyOn(find<HTMLInputElement>('input[aria-label="Playlist file"]'), "click");
     button("Import").click();
     expect(click).toHaveBeenCalledOnce();
     expect(selectedTab()).toBe("Export");
@@ -298,7 +369,7 @@ describe("import with the name of an existing playlist", () => {
         ...playlist,
         description: "From the file",
         privacy: "private",
-        videos: [...playlist.videos, video("aaaaaaaaaa4", "New one")],
+        videos: [...exported, video("aaaaaaaaaa4", "New one")],
       }).serialize(),
     );
   const description = () => find<HTMLTextAreaElement>(".pt-form textarea");
