@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/g-t-georgiev/playlist-transfer/compare/v0.1.0...v0.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* tell Firefox users what is sent to YouTube ([#11](https://github.com/g-t-georgiev/playlist-transfer/issues/11)) ([251c4cb](https://github.com/g-t-georgiev/playlist-transfer/commit/251c4cb7845b6eb7ab121f8df5f4112a6438e93c))
+
 ## 0.1.0 (2026-12-22)
 
 
