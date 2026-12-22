@@ -1,0 +1,26 @@
+# Normalize text files to LF in the repository and in the working tree,
+# regardless of the local core.autocrlf setting.
+* text=auto eol=lf
+
+# Windows-only scripts must keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets: never convert line endings or diff as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.webm binary
+*.mp4 binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.xpi binary
+*.crx binary
+
+# Bun's text lockfile is generated: collapsed on GitHub, still diffable locally.
+bun.lock linguist-generated=true
