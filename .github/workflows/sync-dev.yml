@@ -4,6 +4,11 @@ name: sync-dev
 # dev doesn't, so GitHub reports "dev is behind main". Bring dev up to date with
 # main: fast-forward when possible, otherwise merge main into dev. No pull request
 # from main to dev is needed.
+#
+# dev takes only pull requests (its ruleset), and GITHUB_TOKEN can't bypass a ruleset, so
+# this pushes with the "sync-dev" deploy key, which can. Its private half is the
+# SYNC_DEV_KEY secret. Without it, GITHUB_TOKEN is used, which works only while the
+# ruleset lets direct pushes through.
 
 on:
   push:
@@ -21,16 +26,31 @@ jobs:
   sync:
     name: Fast-forward dev to main
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      HAS_SYNC_KEY: ${{ secrets.SYNC_DEV_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: dev
           fetch-depth: 0
+          # Empty when the secret is missing: checkout then uses GITHUB_TOKEN.
+          ssh-key: ${{ secrets.SYNC_DEV_KEY }}
 
       - name: Sync
         run: |
           set -euo pipefail
           git fetch origin main dev
+
+          # Never forced: GitHub rejects it if dev moved in the meantime.
+          push_dev() {
+            if ! git push origin "$1:refs/heads/dev"; then
+              if [ "$HAS_SYNC_KEY" != true ]; then
+                echo "::error title=dev rejected the push::Add the sync-dev deploy key, its SYNC_DEV_KEY secret and the ruleset bypass, then re-run this job."
+              fi
+              exit 1
+            fi
+          }
 
           main=$(git rev-parse origin/main)
           dev=$(git rev-parse origin/dev)
@@ -39,7 +59,7 @@ jobs:
             echo "dev already contains main ($main). Nothing to do."
           elif git merge-base --is-ancestor "$dev" "$main"; then
             echo "Fast-forwarding dev ${dev:0:7} → ${main:0:7}"
-            git push origin "$main:refs/heads/dev"
+            push_dev "$main"
           else
             # dev got new commits while the release PR was open: a fast-forward is
             # impossible, so merge main back into dev instead.
@@ -50,5 +70,5 @@ jobs:
               echo "::error::main does not merge cleanly into dev. Merge it manually."
               exit 1
             fi
-            git push origin HEAD:refs/heads/dev
+            push_dev HEAD
           fi
