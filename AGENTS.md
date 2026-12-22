@@ -7,7 +7,7 @@ A browser extension (Chromium and Firefox, MV3) that exports YouTube playlists t
 - Permanent branches: `dev` (integration, default) and `main` (releases). Never delete either.
 - Start every work branch from `dev` as `<type>/<description>` (`feat/`, `fix/`, `chore/`; `hotfix/` from `main` only).
 - Pull requests target `dev`, are titled like a Conventional Commit header, and are squash-merged with a blank body. Delete the work branch afterwards.
-- `dev` reaches `main` only through a `chore: merge dev into main` pull request with a merge commit. `sync-dev.yml` then brings `dev` level with `main`.
+- `dev` reaches `main` only through a `chore: merge dev into main` pull request with a merge commit. `sync-dev.yml` then brings `dev` level with `main`, using the only thing that may push to `dev` directly: the `sync-dev` deploy key (secret `SYNC_DEV_KEY`).
 
 ## Commits
 
