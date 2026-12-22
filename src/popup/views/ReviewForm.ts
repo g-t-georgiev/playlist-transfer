@@ -1,6 +1,7 @@
 import {
   DESCRIPTION_MAX,
   TITLE_MAX,
+  type ListedVideo,
   type Playlist,
   type PlaylistDraft,
   type PlaylistSummary,
@@ -20,7 +21,8 @@ import { SameNameNotice } from "../components/SameNameNotice.ts";
 import { VideoList } from "../components/VideoList.ts";
 
 export interface ReviewFormOptions {
-  draft: PlaylistDraft;
+  /** A file's videos say whether they are available. Those of an import that failed all were. */
+  draft: PlaylistDraft | Playlist;
   fileName: string;
   error?: string | undefined;
   chooseFile: () => void;
@@ -81,7 +83,7 @@ export class ReviewForm implements Component<HTMLFormElement> {
       onRetry: () => void this.#findTarget(),
     });
     this.#videoList = new VideoList(
-      draft.videos.map((video) => ({ ...video, available: true })),
+      draft.videos.map((video): ListedVideo => ({ available: true, ...video })),
       { thumbnailUrl: ports.thumbnailUrl, openUrl: ports.openUrl, onChange: () => this.#update() },
     );
     const notice = new Notice();

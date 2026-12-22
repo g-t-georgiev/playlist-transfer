@@ -32,7 +32,7 @@ function closePopup(): void {
 }
 
 /** Like in a browser, every opening starts afresh. */
-async function openPopup(): Promise<PopupApp> {
+async function openPopup(extra: Partial<PopupOptions> = {}): Promise<PopupApp> {
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(session()) },
@@ -55,7 +55,7 @@ async function openPopup(): Promise<PopupApp> {
       // The demo's videos don't exist, so it shows placeholders.
       thumbnailUrl: () => null,
     },
-    { importEntry: setting("importEntry") as PopupOptions["importEntry"] & string },
+    { importEntry: setting("importEntry") as PopupOptions["importEntry"] & string, ...extra },
   );
   popup.replaceChildren(app.element);
   popup.hidden = false;
@@ -188,6 +188,32 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-file]")
     void openPopup().then((app) => app.openFile(createFile()));
   });
 }
+
+/** What Road trip's lost videos were, as an export from before they went missing would say. */
+const LOST_TITLES: [string, string, number][] = [
+  ["Night Drive", "The Late Ferries", 242],
+  ["Salt in the Vents", "Low Tide Radio", 198],
+];
+
+$("#recover").addEventListener("click", async () => {
+  const roadTrip = await library.get("road-trip");
+  const lost = roadTrip.videos.filter(({ available }) => !available);
+  const older = new PlaylistFile({
+    ...roadTrip,
+    videos: lost.map(({ id }, index) => {
+      const [title, channel, durationSeconds] = LOST_TITLES[index % LOST_TITLES.length]!;
+      return { id, title, channel, durationSeconds };
+    }),
+  });
+  $<HTMLInputElement>('[name="session"][value="signed-in"]').checked = true;
+  applySession();
+  const app = await openPopup({ initialPlaylist: "road-trip" });
+  // The popup loads the playlist on its own: wait for it, like a user would.
+  while (!popup.querySelector(".is-unavailable")) await new Promise((r) => setTimeout(r, 50));
+  await app.recoverFrom(
+    new File([older.serialize(new Date("2026-05-03T12:00:00Z"))], older.fileName),
+  );
+});
 
 applySession();
 if (session() !== "elsewhere") void openPopup();

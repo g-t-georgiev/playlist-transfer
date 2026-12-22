@@ -54,6 +54,13 @@ export class PlaylistPicker implements Component {
     this.#playlists = playlists;
   }
 
+  /** Selects the playlist with this ID, as if the user had picked it. Returns whether there is one. */
+  selectById(id: string): boolean {
+    const playlist = this.#playlists.find((candidate) => candidate.id === id);
+    if (playlist) this.#select(playlist);
+    return playlist !== undefined;
+  }
+
   #open(query = ""): void {
     this.#render(query.trim().toLocaleLowerCase());
     this.#listBox.hidden = false;
