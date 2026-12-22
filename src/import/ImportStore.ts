@@ -18,12 +18,13 @@ export class ImportStore {
     }
     // The browser shut the background down halfway.
     if (stored.url === null) return null;
-    const { title, url, done, total } = stored;
+    const { title, privacy, isExisting, url, done, total } = stored;
     const stopped = { reason: "The browser interrupted the import.", missing: total - done };
     return {
       status: "done",
       title,
-      privacy: stored.privacy,
+      privacy,
+      isExisting,
       result: { url, added: done, skipped: [], stopped },
     };
   }

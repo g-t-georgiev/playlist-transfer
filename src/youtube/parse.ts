@@ -36,6 +36,9 @@ function nextToken(entries: unknown[]): string | null {
   return asText(findAll(item, "token")[0]) || null;
 }
 
+/** Liked videos, Watch later and YouTube Music's liked songs. */
+const BUILT_IN = new Set(["LL", "WL", "LM"]);
+
 /** The Playlists page of the signed-in account. */
 export function parsePlaylists(response: unknown): Page<PlaylistSummary> {
   const entries = listEntries(response);
@@ -47,6 +50,7 @@ export function parsePlaylists(response: unknown): Page<PlaylistSummary> {
 
     const owner = firstMetadataPart(lockup);
     const linksToChannel = findAll(owner, "webPageType").includes("WEB_PAGE_TYPE_CHANNEL");
+    const savedFrom = linksToChannel ? metadataText(owner) : null;
     return [
       {
         id,
@@ -54,7 +58,8 @@ export function parsePlaylists(response: unknown): Page<PlaylistSummary> {
         // "1,234 videos" or "No videos", in the user's language.
         videoCount: Number((badgeTexts(lockup)[0] ?? "").replace(/\D/g, "")),
         // Saved playlists name their channel here. The user's own show their privacy instead.
-        savedFrom: linksToChannel ? metadataText(owner) : null,
+        savedFrom,
+        canAdd: savedFrom === null && !BUILT_IN.has(id),
       },
     ];
   });

@@ -1,5 +1,5 @@
 import type { PlaylistDraft, Privacy, Video } from "../core/playlist.ts";
-import type { ImportResult } from "../core/ports.ts";
+import type { ImportRequest, ImportResult } from "../core/ports.ts";
 import { asText, at, findAll } from "./json.ts";
 import { YOUTUBE_ORIGIN } from "./urls.ts";
 import { YouTubeError, type YouTubeClient } from "./YouTubeClient.ts";
@@ -15,15 +15,15 @@ const PRIVACY_STATUS: Record<Privacy, string> = {
   public: "PUBLIC",
 };
 
-export interface CreateProgress {
+export interface WriteProgress {
   url: string;
   done: number;
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Creates a playlist, then fills it in batches. */
-export class PlaylistCreator {
+/** Creates a playlist, or takes an existing one, and adds the videos in batches. */
+export class PlaylistWriter {
   readonly #client: YouTubeClient;
   readonly #wait: (ms: number) => Promise<void>;
 
@@ -33,22 +33,14 @@ export class PlaylistCreator {
   }
 
   /**
-   * Rejects only while there is no playlist yet. Once it exists, trouble ends up in
-   * the result, so the user learns what is already on YouTube.
+   * Rejects only while nothing is saved. After that, trouble ends up in the result, so
+   * the user learns what is already on YouTube.
    */
-  async create(
-    draft: PlaylistDraft,
-    onProgress: (progress: CreateProgress) => Promise<void>,
+  async write(
+    { draft, addTo }: ImportRequest,
+    onProgress: (progress: WriteProgress) => Promise<void>,
   ): Promise<ImportResult> {
-    const created = await this.#client.request("playlist/create", {
-      title: draft.title,
-      description: draft.description,
-      privacyStatus: PRIVACY_STATUS[draft.privacy],
-      videoIds: [],
-    });
-    const id = asText(at(created, "playlistId"));
-    if (!id) throw new YouTubeError("YouTube didn't create the playlist. Nothing was saved.");
-
+    const id = addTo ?? (await this.#create(draft));
     const url = `${YOUTUBE_ORIGIN}/playlist?list=${encodeURIComponent(id)}`;
     const skipped: Video[] = [];
     let done = 0;
@@ -63,11 +55,24 @@ export class PlaylistCreator {
         if (done < draft.videos.length) await this.#wait(PAUSE_MS);
       }
     } catch (error) {
+      if (addTo !== null && done === 0) throw error;
       const reason = error instanceof YouTubeError ? error.message : "Something went wrong.";
       const missing = draft.videos.length - done;
       return { url, added: done - skipped.length, skipped, stopped: { reason, missing } };
     }
     return { url, added: done - skipped.length, skipped };
+  }
+
+  async #create(draft: PlaylistDraft): Promise<string> {
+    const created = await this.#client.request("playlist/create", {
+      title: draft.title,
+      description: draft.description,
+      privacyStatus: PRIVACY_STATUS[draft.privacy],
+      videoIds: [],
+    });
+    const id = asText(at(created, "playlistId"));
+    if (!id) throw new YouTubeError("YouTube didn't create the playlist. Nothing was saved.");
+    return id;
   }
 
   /** Adds `videos` and returns those YouTube left out, e.g. because they were deleted. */

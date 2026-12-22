@@ -1,20 +1,21 @@
+import { subjectOf, type ImportRequest } from "../core/ports.ts";
 import type { ImportStore } from "../import/ImportStore.ts";
 import type { StartImport } from "../import/messages.ts";
-import { PlaylistCreator } from "../youtube/PlaylistCreator.ts";
+import { PlaylistWriter } from "../youtube/PlaylistWriter.ts";
 import { TabClient } from "../youtube/YouTubeClient.ts";
 
 /** Runs imports for the popup, and keeps going when it closes. */
 export class ImportController {
   readonly #store: ImportStore;
-  readonly #createPlaylistCreator: (tabId: number) => PlaylistCreator;
+  readonly #createWriter: (tabId: number) => PlaylistWriter;
 
   constructor(
     store: ImportStore,
-    createPlaylistCreator = (tabId: number) =>
-      new PlaylistCreator(new TabClient(() => Promise.resolve(tabId))),
+    createWriter = (tabId: number) =>
+      new PlaylistWriter(new TabClient(() => Promise.resolve(tabId))),
   ) {
     this.#store = store;
-    this.#createPlaylistCreator = createPlaylistCreator;
+    this.#createWriter = createWriter;
   }
 
   start(): void {
@@ -33,36 +34,31 @@ export class ImportController {
     if ((await this.#store.read())?.status === "running") {
       return "Another import is still running. Wait for it to finish.";
     }
-    await this.#save(message, null, 0);
+    await this.#save(message.request, null, 0);
     void this.#run(message);
     return null;
   }
 
-  async #run(message: StartImport): Promise<void> {
-    const { draft, fileName, tabId } = message;
+  async #run({ request, tabId }: StartImport): Promise<void> {
     try {
-      const result = await this.#createPlaylistCreator(tabId).create(draft, ({ url, done }) =>
-        this.#save(message, url, done),
+      const result = await this.#createWriter(tabId).write(request, ({ url, done }) =>
+        this.#save(request, url, done),
       );
-      const { title, privacy } = draft;
-      await this.#store.write({ status: "done", title, privacy, result });
+      await this.#store.write({ ...subjectOf(request), status: "done", result });
     } catch (error) {
       await this.#store.write({
         status: "failed",
-        draft,
-        fileName,
+        request,
         error: error instanceof Error ? error.message : "Something went wrong. Try again.",
       });
     }
   }
 
-  #save({ draft }: StartImport, url: string | null, done: number): Promise<void> {
-    const { title, privacy, videos } = draft;
+  #save(request: ImportRequest, url: string | null, done: number): Promise<void> {
     return this.#store.write({
+      ...subjectOf(request),
       status: "running",
-      title,
-      privacy,
-      total: videos.length,
+      total: request.draft.videos.length,
       done,
       url,
       updatedAt: Date.now(),

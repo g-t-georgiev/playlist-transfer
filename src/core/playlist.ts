@@ -36,6 +36,8 @@ export interface PlaylistSummary {
   videoCount: number;
   /** The channel a saved playlist belongs to. Null for the user's own. */
   savedFrom: string | null;
+  /** Whether the user created it, so videos can be added. Not true of YouTube's built-in lists. */
+  canAdd: boolean;
 }
 
 export interface Playlist extends PlaylistDetails {

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   chromium,
@@ -140,11 +141,33 @@ test("exports a playlist, then imports the file while the popup is closed", asyn
 
   await popup.getByRole("tab", { name: "Import" }).click();
   await popup.locator("input[type=file]").setInputFiles(await file.path());
+  // The account still has the exported playlist, so the import needs another name.
+  await expect(popup.getByRole("button", { name: "Nothing new to add" })).toBeDisabled();
+  await popup.getByLabel("Title").fill("Coast");
   await popup.getByRole("button", { name: "Import 2 videos" }).click();
-  await expect(popup.getByRole("heading", { name: /Road trip/ })).toBeVisible();
+  await expect(popup.getByRole("heading", { name: /Coast/ })).toBeVisible();
   await popup.close();
 
   popup = await openPopup(context, worker, page);
   await expect(popup.getByText("1 video added, private playlist.")).toBeVisible();
   await expect(popup.getByText("1 video skipped")).toBeVisible();
+
+  // Under the old name, only a video the playlist doesn't have is added to it.
+  await popup.getByRole("button", { name: "Import another" }).click();
+  const contents = JSON.parse(await readFile(await file.path(), "utf8"));
+  const { videos } = contents;
+  videos.push({ ...videos[0], id: "brandnew000", title: "Brand new" });
+  await popup.locator("input[type=file]").setInputFiles({
+    name: "Road trip.playlist.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(contents)),
+  });
+  await expect(popup.getByText("2 videos already in this playlist")).toBeVisible();
+  const edit = page.waitForRequest(/edit_playlist/);
+  await popup.getByRole("button", { name: "Add 1 new video" }).click();
+  expect((await edit).postDataJSON()).toMatchObject({
+    playlistId: "PL1",
+    actions: [{ addedVideoId: "brandnew000" }],
+  });
+  await expect(popup.getByText("Added to “Road trip”")).toBeVisible();
 });

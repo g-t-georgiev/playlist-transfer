@@ -73,9 +73,9 @@ test("lists the user's playlists and saved ones, without mixes", async () => {
     },
   });
   expect(await library.list()).toEqual([
-    { id: "PLown", title: "Mine", videoCount: 1234, savedFrom: null },
-    { id: "WL", title: "Watch later", videoCount: 0, savedFrom: null },
-    { id: "PLsaved", title: "Bread", videoCount: 5, savedFrom: "Crumb & Crust" },
+    { id: "PLown", title: "Mine", videoCount: 1234, savedFrom: null, canAdd: true },
+    { id: "WL", title: "Watch later", videoCount: 0, savedFrom: null, canAdd: false },
+    { id: "PLsaved", title: "Bread", videoCount: 5, savedFrom: "Crumb & Crust", canAdd: false },
   ]);
 });
 

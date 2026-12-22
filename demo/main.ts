@@ -150,7 +150,26 @@ const SAMPLE = new PlaylistFile({
   })),
 });
 
+/** Named like a playlist in the demo account, which already has its first three videos. */
+const SAME_NAME = new PlaylistFile({
+  ...SAMPLE.draft,
+  title: "Road trip 2026",
+  videos: [
+    ["demo0000001", "Harbour Lights", "Mira Vale", 224],
+    ["demo0000002", "Six Lanes to the Sea", "The Late Ferries", 251],
+    ["demo0000003", "Paper Suns", "Kestrel Avenue", 198],
+  ]
+    .map(([id, title, channel, seconds]) => ({
+      id: String(id),
+      title: String(title),
+      channel: String(channel),
+      durationSeconds: Number(seconds),
+    }))
+    .concat(SAMPLE.draft.videos.slice(0, 4).map((video) => ({ ...video, durationSeconds: 200 }))),
+});
+
 const FILES: Record<string, () => File> = {
+  sameName: () => new File([SAME_NAME.serialize()], SAME_NAME.fileName),
   sample: () => new File([SAMPLE.serialize()], SAMPLE.fileName),
   broken: () => new File(["not a playlist"], "holiday-photos.json"),
 };

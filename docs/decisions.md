@@ -24,6 +24,15 @@ What we learned from YouTube's answers in December 2026:
 
 Browsers close the popup on any click outside it, so the background creates the playlist: 50 videos per request, one request a second. If it stops early, the popup says how many videos are missing. A request is repeated only when YouTube certainly didn't act on it, so videos are never added twice.
 
+## Importing under a name that's taken
+
+If the title matches one of the user's own playlists, the import adds the videos that playlist doesn't have, and a notice says so. Changing the title creates a new playlist instead.
+
+- The playlist keeps its description and privacy, so an import can't make a private playlist public.
+- Playlists saved from others and built-in ones (Liked videos, Watch later) don't count.
+- YouTube allows several playlists with the same name, so the notice lets the user choose one.
+- The import waits until the playlists are checked. Guessing could repeat videos.
+
 ## Export file: one JSON file
 
 `<title>.playlist.json`, versioned. A playlist is only text, so a ZIP would add a step without saving anything that matters. Videos are stored as YouTube IDs, plus title, channel and duration for the preview.
