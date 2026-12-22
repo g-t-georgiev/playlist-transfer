@@ -4,8 +4,14 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   publicDir: false,
   fmt: {
-    // The skills are kept identical to their source.
-    ignorePatterns: ["dist/**", ".agents/**", ".claude/**"],
+    // The skills are kept identical to their source, and release-please writes the release files.
+    ignorePatterns: [
+      "dist/**",
+      ".agents/**",
+      ".claude/**",
+      "CHANGELOG.md",
+      ".release-please-manifest.json",
+    ],
     endOfLine: "lf",
     printWidth: 100,
   },
