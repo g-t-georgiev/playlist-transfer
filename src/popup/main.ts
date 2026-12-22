@@ -1,6 +1,9 @@
 import { saveTextFile } from "../core/save-file.ts";
-import { PendingLibrary } from "../youtube/PendingLibrary.ts";
+import { BackgroundImporter } from "../import/BackgroundImporter.ts";
+import { ImportStore } from "../import/ImportStore.ts";
 import { TabSession } from "../youtube/TabSession.ts";
+import { TabClient } from "../youtube/YouTubeClient.ts";
+import { YouTubeLibrary } from "../youtube/YouTubeLibrary.ts";
 import { PopupApp } from "./PopupApp.ts";
 
 /**
@@ -22,12 +25,15 @@ async function openImportTab(): Promise<void> {
   close();
 }
 
+const findTabId = async () => (await findTab())?.id;
+
 const session = new TabSession(findTab);
 
 const app = new PopupApp(
   {
     session,
-    library: new PendingLibrary(),
+    library: new YouTubeLibrary(new TabClient(findTabId)),
+    importer: new BackgroundImporter(new ImportStore(), findTabId),
     saveFile: saveTextFile,
     openSignIn: () => void session.openSignIn().then(() => close()),
     openPlaylist: (url) => void chrome.tabs.create({ url }),

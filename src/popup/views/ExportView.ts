@@ -68,13 +68,14 @@ export class ExportView implements Component {
     this.#playlist = null;
     this.#videoList = null;
     this.#notice.clear();
-    this.#body.replaceChildren(
-      createElement("p", { className: "pt-loading", text: "Loading videos…" }),
-    );
+    const loading = createElement("p", { className: "pt-loading", text: "Loading videos…" });
+    this.#body.replaceChildren(loading);
     this.#update();
 
     try {
-      const playlist = await this.#ports.library.get(summary.id);
+      const playlist = await this.#ports.library.get(summary.id, (loaded) => {
+        loading.textContent = `Loading videos… ${loaded.toLocaleString("en")}`;
+      });
       if (this.#requested !== summary) return;
       this.#playlist = playlist;
       this.#videoList = new VideoList(playlist.videos, {

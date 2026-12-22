@@ -18,7 +18,8 @@ Conventional Commits. Scopes in use: `core`, `youtube`, `popup`, `background`, `
 - `src/core`: playlists, the export file format, and `ports.ts`, the interfaces the popup needs. No browser-extension or YouTube code.
 - `src/youtube`: everything that knows YouTube. Implements the ports.
 - `src/popup`: `PopupApp`, its views and components. Uses only the ports, so the demo runs the same code.
-- `src/background`: enables the toolbar button on YouTube tabs only.
+- `src/import`: hands an import from the popup to the background and shares its progress through `chrome.storage.session`.
+- `src/background`: enables the toolbar button on YouTube tabs only, and runs imports.
 - `build`: `ExtensionBuilder` bundles each entry point with Vite and packs `dist/<target>/` and `dist/<target>.zip`.
 - `demo`: a mock browser window around the real popup, with an in-memory account.
 
@@ -27,7 +28,8 @@ Only `main.ts` files create the concrete classes and wire them together.
 ## Code rules
 
 - Titles, descriptions and files are untrusted: set text with `textContent`, never `innerHTML`.
-- The extension never asks for, reads or stores Google credentials.
+- The extension never asks for or stores Google credentials. The one it reads is YouTube's `SAPISID` cookie, and only `sendFromPage` (`src/youtube/page-request.ts`) may: inside the YouTube tab, to sign requests to www.youtube.com. Never return, log or store it.
+- YouTube's internal API is undocumented. Read its answers through `src/youtube/json.ts`, and don't depend on texts that change with the user's language.
 - Private class members use `#`. TypeScript must stay erasable (no enums or parameter properties).
 - Import test APIs from `vite-plus/test`, not from `vitest`.
 

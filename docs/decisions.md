@@ -1,8 +1,8 @@
 # Decisions
 
-## Open: how to read and create playlists
+## Playlist access: YouTube's internal web API
 
-`PlaylistLibrary` in `src/core/ports.ts` hides the choice from the rest of the code. `PendingLibrary` stands in for now.
+Chosen over the official Data API, which can't list saved playlists and whose quota covers one large import a day. Only `src/youtube` knows about it, so it can be replaced.
 
 |                       | YouTube's internal web API                            | Official YouTube Data API                                                                                                                        |
 | --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -12,7 +12,17 @@
 | Stability             | Undocumented: can break without notice                | Documented and stable                                                                                                                            |
 | Policy                | Not a supported use, so a store or YouTube may object | Supported, but Google must verify the app before a public launch                                                                                 |
 
-**Recommendation:** the internal web API. The official one can't list saved playlists, and its quota covers one large import a day.
+Signed-in requests must carry a hash of the `SAPISID` cookie, as youtube.com's own do. `sendFromPage` makes it inside the YouTube tab, and only YouTube's answer leaves the tab.
+
+What we learned from YouTube's answers in December 2026:
+
+- The user's own playlists list videos as `playlistVideoRenderer`, everyone else's as `lockupViewModel`.
+- Adding videos succeeds even if some are gone. `playlistEditResults` names only those added.
+- Mixes (`RD…`) are endless and generated, so they are left out.
+
+## Imports run in the background
+
+Browsers close the popup on any click outside it, so the background creates the playlist: 50 videos per request, one request a second. If it stops early, the popup says how many videos are missing. A request is repeated only when YouTube certainly didn't act on it, so videos are never added twice.
 
 ## Export file: one JSON file
 

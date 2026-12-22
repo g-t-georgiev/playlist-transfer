@@ -2,7 +2,14 @@
 
 A browser extension for Chrome, Edge, Brave and Firefox that exports a YouTube playlist to a file and imports it into another account.
 
-> **Status:** early. The popup, file format, sign-in check and builds work. Reading and creating real playlists doesn't yet: see [open decisions](docs/decisions.md).
+> **Status:** early. Export and import work, but there is no release yet.
+
+## Your account and data
+
+- You sign in on Google's own page. The extension never sees your password.
+- It works through your open YouTube tab. To make requests YouTube accepts, it reads YouTube's `SAPISID` sign-in cookie inside that tab. The cookie is never stored and is sent nowhere but YouTube.
+- Export files stay on your computer. The extension has no server and collects nothing.
+- It uses YouTube's internal web API, which is undocumented, so a change at YouTube can break it until an update. [Why](docs/decisions.md)
 
 ## Try the design
 
