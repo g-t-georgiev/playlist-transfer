@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0](https://github.com/g-t-georgiev/playlist-transfer/compare/v0.1.1...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* **core:** keep unavailable videos in exports and recover their titles ([#15](https://github.com/g-t-georgiev/playlist-transfer/issues/15)) ([5c1ac07](https://github.com/g-t-georgiev/playlist-transfer/commit/5c1ac071b5f5c76a627a69dfd5920063b28cf967))
+* **popup:** find replacements for deleted and private videos ([#16](https://github.com/g-t-georgiev/playlist-transfer/issues/16)) ([aef42ab](https://github.com/g-t-georgiev/playlist-transfer/commit/aef42ab403c7a9c0532b21c9b519e725824ecc69))
+* **popup:** recover titles from watch history and the Wayback Machine ([#17](https://github.com/g-t-georgiev/playlist-transfer/issues/17)) ([47e16d2](https://github.com/g-t-georgiev/playlist-transfer/commit/47e16d20f5e409d762f5921805f87553e6a5f2a7))
+* **popup:** show IDs of unavailable videos ([#14](https://github.com/g-t-georgiev/playlist-transfer/issues/14)) ([cd536eb](https://github.com/g-t-georgiev/playlist-transfer/commit/cd536eb994ab57efde917e5ad4acd0b725769c69))
+
 ## [0.1.1](https://github.com/g-t-georgiev/playlist-transfer/compare/v0.1.0...v0.1.1) (2026-12-22)
 
 
