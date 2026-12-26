@@ -1,0 +1,8 @@
+{
+  "categories": ["photos-music-videos"],
+  "tags": ["youtube"],
+  "homepage": "https://github.com/g-t-georgiev/playlist-transfer",
+  "license": "MIT",
+  "isExperimental": false,
+  "requiresPayment": false
+}
