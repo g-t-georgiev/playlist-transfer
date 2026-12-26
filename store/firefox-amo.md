@@ -1,9 +1,15 @@
 # Firefox Add-ons (AMO) listing
 
-Text for the listing on [addons.mozilla.org](https://addons.mozilla.org/developers/). With each
-release, `store/sync-firefox.ts` sends the name, summary, description, privacy policy and notes to
-reviewer from the text blocks below, so edit them here, not on the site. Screenshots and the
-[Form answers](#form-answers) are set by hand.
+The listing on [addons.mozilla.org](https://addons.mozilla.org/developers/). With each release,
+`store/sync-firefox.ts` sets it from this repository, so edit it here, not on the site:
+
+- From the text blocks below: name, summary, description, privacy policy and notes to reviewer.
+- From [`firefox-amo.json`](firefox-amo.json): categories, tags, homepage, license, and the
+  experimental and payment flags.
+- From the manifest: the minimum Firefox and Firefox for Android versions.
+- From `CHANGELOG.md`: the version's release notes.
+
+The API can't set the support site, so it and the screenshots are set by hand.
 
 ## Name
 
@@ -80,13 +86,12 @@ What is stored: the progress of a running import, and the playlist being importe
 
 - **Where to list:** On this site.
 - **File:** `dist/firefox.zip`, made with `bun run build` at the release tag.
-- **Compatibility:** Firefox only. Leave Firefox for Android off: it hasn't been tested there.
+- **Compatibility:** set from the manifest, with each release.
 - **Source code:** Yes, because the add-on is bundled. Upload the repository at the same tag, which
   contains only tracked files:
   `git archive --format=zip -o dist/playlist-transfer-source.zip vX.Y.Z`
-- **Categories:** Photos, Music & Videos.
-- **License:** MIT License.
-- **Homepage and support site:** <https://github.com/g-t-georgiev/playlist-transfer> and its
+- **Categories, tags, license, homepage:** set from `firefox-amo.json`, with each release.
+- **Support site** (by hand): the
   [Issues page](https://github.com/g-t-georgiev/playlist-transfer/issues).
 
 ## Notes to reviewer
