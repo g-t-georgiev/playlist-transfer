@@ -24,6 +24,10 @@ on:
       publish-tag:
         description: Submit this existing release to the stores, e.g. v0.2.0
         required: false
+      listing-only:
+        description: Only update the Firefox listing and the notes of that release's version
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -68,19 +72,21 @@ jobs:
     steps:
       - if: env.READY != 'true'
         run: echo "::notice::AMO_API_KEY or AMO_API_SECRET isn't set, so Firefox Add-ons is skipped."
+      # The release's own code. To only update the listing, this branch's latest texts and
+      # scripts instead, which also serve releases made before the listing was automated.
       - if: env.READY == 'true'
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag }}
+          ref: ${{ inputs.listing-only && github.sha || needs.release-please.outputs.tag }}
       - if: env.READY == 'true'
         uses: ./.github/actions/setup
-      - if: env.READY == 'true'
+      - if: env.READY == 'true' && !inputs.listing-only
         run: bun run build
       # The bundle is built with Vite, so reviewers get the source it was built from.
-      - if: env.READY == 'true'
+      - if: env.READY == 'true' && !inputs.listing-only
         run: git archive --format=zip -o dist/playlist-transfer-source.zip HEAD
       # Submits the version for review without waiting for it: approval can take days.
-      - if: env.READY == 'true'
+      - if: env.READY == 'true' && !inputs.listing-only
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
@@ -91,11 +97,19 @@ jobs:
           --artifacts-dir=dist/web-ext
           --upload-source-code=dist/playlist-transfer-source.zip
           --approval-timeout=0
+      # Name, summary, description and privacy policy from store/firefox-amo.md, and the
+      # version's release notes (from CHANGELOG.md) and notes to reviewer.
+      - if: env.READY == 'true'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: VERSION="${TAG#v}" bun store/sync-firefox.ts
 
   chrome:
     name: Submit to the Chrome Web Store
     needs: release-please
-    if: needs.release-please.outputs.tag
+    if: needs.release-please.outputs.tag && !inputs.listing-only
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
