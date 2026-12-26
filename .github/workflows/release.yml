@@ -3,14 +3,27 @@ name: Release
 # release-please keeps one "chore(release): vX.Y.Z" pull request open against main, with the
 # next version (package.json) and the changelog, worked out from the Conventional Commits that
 # reached main since the last release. Merging it tags vX.Y.Z and creates the GitHub Release.
-# Nothing is built or attached: the stores get their packages from `bun run build`.
+# Nothing is attached to the release. Instead, the new version is built from its tag and
+# submitted to each store for review. A store whose secrets aren't set is skipped.
 #
 # Needs "Allow GitHub Actions to create and approve pull requests" (Settings > Actions > General).
+#
+# Secrets (Settings > Secrets and variables > Actions):
+# - Firefox Add-ons: AMO_API_KEY and AMO_API_SECRET, the JWT issuer and secret from
+#   https://addons.mozilla.org/developers/addon/api/key/
+# - Chrome Web Store: CHROME_SERVICE_ACCOUNT_KEY (a service account's JSON key, with the
+#   Chrome Web Store API enabled in its Google Cloud project and its email added in the
+#   Developer Dashboard), CHROME_PUBLISHER_ID and CHROME_EXTENSION_ID. The first version
+#   has to be uploaded in the Developer Dashboard: the API only takes updates.
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish-tag:
+        description: Submit this existing release to the stores, e.g. v0.2.0
+        required: false
 
 permissions: {}
 
@@ -28,10 +41,81 @@ jobs:
       contents: write
       issues: write # labels the release pull request
       pull-requests: write
+    outputs:
+      # The tag to submit to the stores: a new release's, or the one asked for by hand.
+      tag: ${{ inputs.publish-tag || (steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name) || '' }}
     steps:
       - uses: googleapis/release-please-action@v5
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           # The default branch is dev; releases are only ever cut from main.
           target-branch: main
+
+  firefox:
+    name: Submit to Firefox Add-ons
+    needs: release-please
+    if: needs.release-please.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Only whether it's set: the secrets themselves go to the one step that needs them,
+      # not to the install scripts of every dependency.
+      READY: ${{ secrets.AMO_API_KEY != '' && secrets.AMO_API_SECRET != '' }}
+    steps:
+      - if: env.READY != 'true'
+        run: echo "::notice::AMO_API_KEY or AMO_API_SECRET isn't set, so Firefox Add-ons is skipped."
+      - if: env.READY == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      - if: env.READY == 'true'
+        uses: ./.github/actions/setup
+      - if: env.READY == 'true'
+        run: bun run build
+      # The bundle is built with Vite, so reviewers get the source it was built from.
+      - if: env.READY == 'true'
+        run: git archive --format=zip -o dist/playlist-transfer-source.zip HEAD
+      # Submits the version for review without waiting for it: approval can take days.
+      - if: env.READY == 'true'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_API_SECRET }}
+        run: >-
+          bunx web-ext@10.10.0 sign
+          --channel=listed
+          --source-dir=dist/firefox
+          --artifacts-dir=dist/web-ext
+          --upload-source-code=dist/playlist-transfer-source.zip
+          --approval-timeout=0
+
+  chrome:
+    name: Submit to the Chrome Web Store
+    needs: release-please
+    if: needs.release-please.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      READY: ${{ secrets.CHROME_SERVICE_ACCOUNT_KEY != '' && secrets.CHROME_PUBLISHER_ID != '' && secrets.CHROME_EXTENSION_ID != '' }}
+    steps:
+      - if: env.READY != 'true'
+        run: echo "::notice::A CHROME_ secret isn't set, so the Chrome Web Store is skipped."
+      - if: env.READY == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      - if: env.READY == 'true'
+        uses: ./.github/actions/setup
+      - if: env.READY == 'true'
+        run: bun run build
+      - if: env.READY == 'true'
+        env:
+          CHROME_SERVICE_ACCOUNT_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_KEY }}
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
+          CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+        run: bun store/publish-chrome.ts
