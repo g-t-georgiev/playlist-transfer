@@ -1,7 +1,9 @@
 # Firefox Add-ons (AMO) listing
 
-Text for the submission form on [addons.mozilla.org](https://addons.mozilla.org/developers/).
-Paste each block as is. Other answers are under [Form answers](#form-answers).
+Text for the listing on [addons.mozilla.org](https://addons.mozilla.org/developers/). With each
+release, `store/sync-firefox.ts` sends the name, summary, description, privacy policy and notes to
+reviewer from the text blocks below, so edit them here, not on the site. Screenshots and the
+[Form answers](#form-answers) are set by hand.
 
 ## Name
 
