@@ -2,7 +2,7 @@
 
 A browser extension for Chrome, Edge, Brave and Firefox that exports a YouTube playlist to a file and imports it into another account.
 
-> **Status:** early, and not in the browser stores yet. [Releases](https://github.com/g-t-georgiev/playlist-transfer/releases) lists what changed in each version.
+> **Status:** early. Get it for [Firefox](https://addons.mozilla.org/addon/playlist-transfer-for-youtube/); not in the Chrome Web Store yet. [Releases](https://github.com/g-t-georgiev/playlist-transfer/releases) lists what changed in each version.
 
 ## Your account and data
 
