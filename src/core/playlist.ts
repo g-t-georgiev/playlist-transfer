@@ -14,9 +14,20 @@ export interface Video {
   durationSeconds: number | null;
 }
 
+/** What a video was, as an export recorded it while YouTube still said. */
+export interface KnownVideo {
+  title: string;
+  channel: string;
+  durationSeconds: number | null;
+  /** When that export was made, as an ISO date. Null when the file doesn't say. */
+  seenAt: string | null;
+}
+
 /** A video as listed on YouTube: deleted and private ones stay in a playlist but can't be copied. */
 export interface ListedVideo extends Video {
   available: boolean;
+  /** For a deleted or private video, what it was, when an export recorded it. */
+  lastKnown?: KnownVideo | undefined;
 }
 
 export interface PlaylistDetails {

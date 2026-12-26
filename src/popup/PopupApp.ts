@@ -19,6 +19,10 @@ export interface PopupOptions {
   importEntry?: "start-screen" | "picker";
   /** Replaces the file picker where the popup can't survive it (Firefox). */
   openImportTab?: () => void;
+  /** The ID of a playlist to open on the Export tab once playlists are in. */
+  initialPlaylist?: string;
+  /** Replaces the file picker for recovering titles where the popup can't survive it (Firefox). */
+  openRecoverTab?: (playlistId: string) => void;
 }
 
 /** The whole popup. Knows nothing about browsers or YouTube: those come in as ports. */
@@ -37,7 +41,10 @@ export class PopupApp implements Component {
   constructor(ports: PopupPorts, options: PopupOptions = {}) {
     this.#ports = ports;
     this.#options = options;
-    this.#exportView = new ExportView(ports);
+    this.#exportView = new ExportView(ports, {
+      initialPlaylist: options.initialPlaylist,
+      openRecoverTab: options.openRecoverTab,
+    });
     this.#importView = new ImportView(ports, {
       chooseFile: options.openImportTab ?? (() => this.#fileInput.click()),
       opensTab: options.openImportTab !== undefined,
@@ -105,6 +112,12 @@ export class PopupApp implements Component {
   async openFile(file: File): Promise<void> {
     await this.#importView.openFile(file);
     this.#tabs.select("import");
+  }
+
+  /** Recovers what the open playlist's deleted and private videos were, from an earlier export. */
+  async recoverFrom(file: File): Promise<void> {
+    this.#tabs.select("export");
+    await this.#exportView.recoverFrom(file);
   }
 
   #requestTab(name: TabName): void {

@@ -16,11 +16,16 @@ const playlist = {
   ],
 };
 
-const file = (contents?: string) =>
-  new File(
-    [contents ?? new PlaylistFile({ ...playlist, videos: playlist.videos }).serialize()],
-    "Road trip.playlist.json",
-  );
+/** The playlist's videos as a file from before one of them went private. */
+const exported = playlist.videos.map(({ id, title, channel, durationSeconds }) => ({
+  id,
+  title,
+  channel,
+  durationSeconds,
+}));
+
+const file = (contents?: string, name = "Road trip.playlist.json") =>
+  new File([contents ?? new PlaylistFile({ ...playlist, videos: exported }).serialize()], name);
 
 function setUp(
   options: PopupOptions = {},
@@ -32,6 +37,7 @@ function setUp(
   const dismiss = vi.fn<Importer["dismiss"]>(() => Promise.resolve());
   const saveFile = vi.fn<PopupPorts["saveFile"]>();
   const openSignIn = vi.fn<PopupPorts["openSignIn"]>();
+  const openUrl = vi.fn<PopupPorts["openUrl"]>();
   const list = vi.fn<PopupPorts["library"]["list"]>(() =>
     Promise.resolve([
       { id: "1", title: "Road trip", videoCount: 3, savedFrom: null, canAdd: true },
@@ -39,6 +45,12 @@ function setUp(
     ]),
   );
   const get = vi.fn<PopupPorts["library"]["get"]>(() => Promise.resolve(playlist));
+  const search = vi.fn<PopupPorts["videoSearch"]["search"]>(() => Promise.resolve([]));
+  const archive = {
+    allowed: true,
+    allow: vi.fn<PopupPorts["videoArchive"]["allow"]>(() => Promise.resolve(true)),
+    find: vi.fn<PopupPorts["videoArchive"]["find"]>(() => Promise.resolve(null)),
+  };
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(state) },
@@ -51,9 +63,11 @@ function setUp(
           notify = listener;
         },
       },
+      videoSearch: { search },
+      videoArchive: archive,
       saveFile,
       openSignIn,
-      openPlaylist: () => {},
+      openUrl,
       thumbnailUrl: () => null,
     },
     options,
@@ -67,6 +81,9 @@ function setUp(
     dismiss,
     saveFile,
     openSignIn,
+    openUrl,
+    search,
+    archive,
     notify: (next: ImportState) => notify(next),
   };
 }
@@ -110,7 +127,7 @@ test("signed out: offers Google's sign-in instead of the tabs", async () => {
 });
 
 describe("export", () => {
-  test("the button waits for a playlist, then exports only ticked, available videos", async () => {
+  test("the button waits for a playlist, then exports ticked videos and keeps lost ones by ID", async () => {
     const { app, saveFile } = setUp();
     await app.start();
     expect(find<HTMLButtonElement>(".pt-footer button").disabled).toBe(true);
@@ -124,7 +141,192 @@ describe("export", () => {
     expect(name).toBe("Road trip.playlist.json");
     const { draft } = PlaylistFile.parse(contents);
     expect(draft).toMatchObject({ title: "Road trip", privacy: "unlisted" });
-    expect(draft.videos.map(({ title }) => title)).toEqual(["Lighthouse"]);
+    expect(draft.videos.map(({ title, available }) => [title, available])).toEqual([
+      ["Lighthouse", true],
+      ["Private video", false],
+    ]);
+    expect(find(".pt-notice").textContent).toContain("1 video deleted or private kept by ID");
+  });
+
+  test("an earlier export recovers what a lost video was, and the next export keeps it", async () => {
+    const { app, saveFile } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const older = new PlaylistFile({
+      ...playlist,
+      videos: [{ ...video("aaaaaaaaaa3", "Night Drive"), available: true }],
+    }).serialize(new Date("2026-05-03T12:00:00Z"));
+
+    await app.recoverFrom(file(older, "old.playlist.json"));
+    expect(find(".pt-notice").textContent).toBe("Recovered 1 of 1 from old.playlist.json");
+    const row = find(".pt-video.is-unavailable");
+    expect(row.querySelector(".pt-video-title")?.textContent).toBe("Night Drive");
+    expect(row.textContent).toContain("ID aaaaaaaaaa3 · seen May 3, 2026");
+    expect(document.querySelector<HTMLElement>("button:not([hidden])")?.textContent).not.toBe(
+      "Recover titles",
+    );
+
+    button("Export 2 videos").click();
+    const { draft } = PlaylistFile.parse(saveFile.mock.calls[0]![1]);
+    expect(draft.videos[2]).toMatchObject({
+      id: "aaaaaaaaaa3",
+      available: false,
+      lastKnown: { title: "Night Drive", seenAt: "2026-05-03T12:00:00.000Z" },
+    });
+  });
+
+  /** Opens Road trip and recovers its private video's title from an older export. */
+  async function recovered(app: PopupApp): Promise<void> {
+    await app.start();
+    await pick("Road trip");
+    const older = new PlaylistFile({
+      ...playlist,
+      videos: [{ ...video("aaaaaaaaaa3", "Night Drive"), available: true }],
+    }).serialize(new Date("2026-05-03T12:00:00Z"));
+    await app.recoverFrom(file(older, "old.playlist.json"));
+  }
+
+  test("a recovered video can be swapped for another upload, and the swap undone", async () => {
+    const { app, search, saveFile } = setUp();
+    search.mockResolvedValue([
+      video("aaaaaaaaaa1", "Harbour"),
+      video("cccccccccc1", "Night Drive (Remastered)"),
+      video("cccccccccc2", "Night Drive, live"),
+    ]);
+    await recovered(app);
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[aria-label="Use Night Drive (Remastered)"]')).not.toBeNull(),
+    );
+    expect(search).toHaveBeenCalledWith("Night Drive Mira");
+    // Videos already in the playlist aren't offered.
+    expect(document.querySelector('[aria-label="Use Harbour"]')).toBeNull();
+
+    find('[aria-label="Use Night Drive (Remastered)"]').click();
+    expect(document.querySelector(".is-unavailable")).toBeNull();
+    expect(find(".pt-videos-unavailable").hidden).toBe(true);
+    expect(find(".is-replacement").textContent).toContain("Replaces Night Drive");
+
+    button("Export 3 videos").click();
+    const { draft } = PlaylistFile.parse(saveFile.mock.calls[0]![1]);
+    expect(draft.videos.map(({ id }) => id)).toEqual(["aaaaaaaaaa1", "aaaaaaaaaa2", "cccccccccc1"]);
+
+    find('[aria-label="Undo replacing Night Drive"]').click();
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+    expect(find(".pt-videos-unavailable").hidden).toBe(false);
+  });
+
+  test("a search that fails or finds nothing says so", async () => {
+    const { app, search, openUrl } = setUp();
+    search.mockRejectedValueOnce(new Error("YouTube is busy right now."));
+    await recovered(app);
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-replacements").textContent).toContain("YouTube is busy"),
+    );
+    button("Find replacement").click();
+    expect(document.querySelector(".pt-replacements")).toBeNull();
+
+    button("Find replacement").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-replacements").textContent).toContain("Nothing new found."),
+    );
+    button("More on YouTube").click();
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://www.youtube.com/results?search_query=Night%20Drive%20Mira",
+    );
+  });
+
+  test("a file that doesn't know the lost videos says so", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const other = new PlaylistFile({ ...playlist, videos: [video("bbbbbbbbbb1", "Other")] });
+    await app.recoverFrom(file(other.serialize()));
+    expect(find(".pt-notice").textContent).toMatch(/doesn't say what the missing videos were/);
+    expect(button("Recover titles").hidden).toBe(false);
+  });
+
+  test("where the popup can't survive a file picker, recovering opens a tab on the playlist", async () => {
+    const openRecoverTab = vi.fn();
+    const { app } = setUp({ openRecoverTab });
+    await app.start();
+    await pick("Road trip");
+    button("Recover titles").click();
+    expect(openRecoverTab).toHaveBeenCalledWith("1");
+  });
+
+  test("a watch history from Google Takeout recovers titles too", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const history = ["aaaaaaaaaa3", "aaaaaaaaaa1", "aaaaaaaaaa2"].map((id, index) => ({
+      header: "YouTube",
+      title: `Watched ${["Night Drive", "Harbour", "Lighthouse"][index]}`,
+      titleUrl: `https://www.youtube.com/watch?v=${id}`,
+      subtitles: [{ name: "Mira" }],
+      time: "2026-05-03T12:00:00.000Z",
+    }));
+    await app.recoverFrom(file(JSON.stringify(history), "watch-history.json"));
+    expect(find(".pt-notice").textContent).toBe("Recovered 1 of 1 from watch-history.json");
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+  });
+
+  test("Look up online fills in what the Wayback Machine knows", async () => {
+    const { app, archive } = setUp();
+    archive.find.mockResolvedValue({
+      title: "Night Drive",
+      channel: "Mira",
+      durationSeconds: 60,
+      seenAt: "2025-01-01T00:00:00.000Z",
+    });
+    await app.start();
+    await pick("Road trip");
+
+    button("Look up online").click();
+    await vi.waitFor(() =>
+      expect(find(".pt-notice").textContent).toBe("Found 1 of 1 in the Wayback Machine"),
+    );
+    expect(archive.find).toHaveBeenCalledWith("aaaaaaaaaa3");
+    expect(find(".pt-video.is-unavailable .pt-video-title").textContent).toBe("Night Drive");
+    expect(button("Look up online").hidden).toBe(true);
+  });
+
+  test("Look up online says when it finds nothing, or can't ask", async () => {
+    const { app, archive } = setUp();
+    await app.start();
+    await pick("Road trip");
+
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/no copy/));
+
+    archive.find.mockRejectedValueOnce(new Error("The Wayback Machine didn't answer."));
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/didn't answer/));
+
+    archive.allow.mockResolvedValueOnce(false);
+    button("Look up online").click();
+    await vi.waitFor(() => expect(find(".pt-notice").textContent).toMatch(/without access/));
+  });
+
+  test("where the popup can't ask for access, looking up opens a tab on the playlist", async () => {
+    const openRecoverTab = vi.fn();
+    const { app, archive } = setUp({ openRecoverTab });
+    archive.allowed = false;
+    await app.start();
+    await pick("Road trip");
+    button("Look up online").click();
+    expect(openRecoverTab).toHaveBeenCalledWith("1");
+    expect(archive.allow).not.toHaveBeenCalled();
+  });
+
+  test("a tab opened to recover titles starts on that playlist", async () => {
+    const { app, get } = setUp({ initialPlaylist: "1" });
+    await app.start();
+    await vi.waitFor(() => find(".pt-video.is-unavailable"));
+    expect(get).toHaveBeenCalledWith("1", expect.any(Function));
   });
 
   test("select all only touches the videos a filter shows", async () => {
@@ -137,9 +339,67 @@ describe("export", () => {
     find(".pt-select-all input").click();
     expect(button("Export 1 video").disabled).toBe(false);
   });
+
+  test("a deleted or private video shows its ID and where to look it up", async () => {
+    const { app, openUrl } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const row = find(".pt-video.is-unavailable");
+    expect(row.querySelector("input")).toBeNull();
+    expect(find(".pt-video-id").textContent).toBe("aaaaaaaaaa3");
+
+    button("Wayback Machine").click();
+    expect(openUrl).toHaveBeenCalledWith(
+      "https://web.archive.org/web/*/https://www.youtube.com/watch?v=aaaaaaaaaa3",
+    );
+    button("Google").click();
+    expect(openUrl).toHaveBeenLastCalledWith("https://www.google.com/search?q=%22aaaaaaaaaa3%22");
+
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    button("Copy ID").click();
+    expect(writeText).toHaveBeenCalledWith("aaaaaaaaaa3");
+    await vi.waitFor(() => button("Copied"));
+  });
+
+  test("where the clipboard is refused, Copy ID leaves the ID selected", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("Not allowed"));
+    document.execCommand = vi.fn(() => false);
+    button("Copy ID").click();
+    await vi.waitFor(() => button("ID selected"));
+    expect(getSelection()?.toString()).toBe("aaaaaaaaaa3");
+  });
+
+  test("the list can show only the deleted and private videos", async () => {
+    const { app } = setUp();
+    await app.start();
+    await pick("Road trip");
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>(".pt-videos-list li")].filter((row) => !row.hidden)
+        .length;
+    expect(find(".pt-videos-unavailable").textContent).toContain("1 video deleted or private");
+    expect(shown()).toBe(3);
+
+    button("Show only these").click();
+    expect(shown()).toBe(1);
+    expect(button("Export 2 videos").disabled).toBe(false);
+    button("Show all").click();
+    expect(shown()).toBe(3);
+  });
 });
 
 describe("import", () => {
+  test("a file's deleted and private videos show their IDs but aren't imported", async () => {
+    const { app } = setUp();
+    await app.start();
+    await app.openFile(file(new PlaylistFile(playlist).serialize()));
+    expect(find(".pt-video-id").textContent).toBe("aaaaaaaaaa3");
+    setTitle("Coast");
+    await vi.waitFor(() => button("Import 2 videos"));
+  });
+
   test("starts with the playlist as edited, then shows how it went", async () => {
     const { app, start, notify, dismiss } = setUp();
     await app.start();
@@ -224,7 +484,7 @@ describe("import", () => {
   test("in picker mode the tab opens the file picker and stays on Export", async () => {
     const { app } = setUp({ importEntry: "picker" });
     await app.start();
-    const click = vi.spyOn(find<HTMLInputElement>('input[type="file"]'), "click");
+    const click = vi.spyOn(find<HTMLInputElement>('input[aria-label="Playlist file"]'), "click");
     button("Import").click();
     expect(click).toHaveBeenCalledOnce();
     expect(selectedTab()).toBe("Export");
@@ -247,7 +507,7 @@ describe("import with the name of an existing playlist", () => {
         ...playlist,
         description: "From the file",
         privacy: "private",
-        videos: [...playlist.videos, video("aaaaaaaaaa4", "New one")],
+        videos: [...exported, video("aaaaaaaaaa4", "New one")],
       }).serialize(),
     );
   const description = () => find<HTMLTextAreaElement>(".pt-form textarea");

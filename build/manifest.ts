@@ -14,6 +14,8 @@ export function createManifest(target: Target): Record<string, unknown> {
     // `scripting` sends requests from the YouTube tab. `storage` tracks a running import.
     permissions: ["scripting", "storage"],
     host_permissions: ["https://www.youtube.com/*"],
+    // Asked for at the first "Look up online", to find what deleted videos were.
+    optional_host_permissions: ["https://web.archive.org/*"],
     action: {
       default_title: "Playlist Transfer",
       default_popup: "popup.html",

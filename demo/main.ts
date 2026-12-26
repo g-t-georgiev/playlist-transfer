@@ -4,6 +4,8 @@ import type { SessionState } from "../src/core/ports.ts";
 import { PopupApp, type PopupOptions } from "../src/popup/PopupApp.ts";
 import { createButton, createElement } from "../src/popup/components/dom.ts";
 import { DemoLibrary, type ImportOutcome } from "./DemoLibrary.ts";
+import { DemoArchive } from "./DemoArchive.ts";
+import { DemoSearch } from "./DemoSearch.ts";
 
 const $ = <E extends HTMLElement>(selector: string): E => {
   const element = document.querySelector<E>(selector);
@@ -32,25 +34,32 @@ function closePopup(): void {
 }
 
 /** Like in a browser, every opening starts afresh. */
-async function openPopup(): Promise<PopupApp> {
+async function openPopup(extra: Partial<PopupOptions> = {}): Promise<PopupApp> {
   const app = new PopupApp(
     {
       session: { getState: () => Promise.resolve(session()) },
       library,
       importer: library,
+      videoSearch: new DemoSearch(),
+      videoArchive: new DemoArchive(),
       saveFile: saveTextFile,
       openSignIn: () => {
         closePopup();
         showSignInPage();
       },
-      openPlaylist: (url) => {
+      openUrl: (url) => {
+        // Look-up sites are real, so they open for real.
+        if (!url.startsWith("https://www.youtube.com/")) {
+          window.open(url, "_blank", "noopener");
+          return;
+        }
         closePopup();
         showYouTubePage(url.replace("https://www.", ""));
       },
       // The demo's videos don't exist, so it shows placeholders.
       thumbnailUrl: () => null,
     },
-    { importEntry: setting("importEntry") as PopupOptions["importEntry"] & string },
+    { importEntry: setting("importEntry") as PopupOptions["importEntry"] & string, ...extra },
   );
   popup.replaceChildren(app.element);
   popup.hidden = false;
@@ -183,6 +192,67 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-file]")
     void openPopup().then((app) => app.openFile(createFile()));
   });
 }
+
+/** What Road trip's lost videos were, as an export from before they went missing would say. */
+const DEMO_PLAYLIST_DETAILS = {
+  title: "Road trip 2026",
+  description: "Sofia to the coast, windows down.",
+  privacy: "unlisted" as const,
+};
+
+const LOST_TITLES: [string, string, number][] = [
+  ["Night Drive", "The Late Ferries", 242],
+  ["Salt in the Vents", "Low Tide Radio", 198],
+];
+
+/** Opens Road trip and recovers its lost videos from the file `createFile` makes of them. */
+async function recover(createFile: (lost: string[]) => File): Promise<void> {
+  const roadTrip = await library.get("road-trip");
+  const lost = roadTrip.videos.filter(({ available }) => !available).map(({ id }) => id);
+  $<HTMLInputElement>('[name="session"][value="signed-in"]').checked = true;
+  applySession();
+  const app = await openPopup({ initialPlaylist: "road-trip" });
+  // The popup loads the playlist on its own: wait for it, like a user would.
+  while (!popup.querySelector(".is-unavailable")) await new Promise((r) => setTimeout(r, 50));
+  await app.recoverFrom(createFile(lost));
+}
+
+$("#recover").addEventListener("click", () => {
+  void recover((lost) => {
+    const older = new PlaylistFile({
+      ...DEMO_PLAYLIST_DETAILS,
+      videos: lost.map((id, index) => {
+        const [title, channel, durationSeconds] = LOST_TITLES[index % LOST_TITLES.length]!;
+        return { id, title, channel, durationSeconds };
+      }),
+    });
+    return new File([older.serialize(new Date("2026-05-03T12:00:00Z"))], older.fileName);
+  });
+});
+
+/** A Google Takeout watch history, in Bulgarian: the popup reads it whatever the language. */
+$("#recover-history").addEventListener("click", () => {
+  void recover((lost) => {
+    const history = lost.map((id, index) => {
+      const [title, channel] = LOST_TITLES[index % LOST_TITLES.length]!;
+      return {
+        header: "YouTube",
+        title: `Изгледахте ${title}`,
+        titleUrl: `https://www.youtube.com/watch?v=${id}`,
+        subtitles: [{ name: channel }],
+        time: `2026-0${index + 3}-11T19:20:00.000Z`,
+      };
+    });
+    history.push({
+      header: "YouTube",
+      title: "Изгледахте Harbour Lights",
+      titleUrl: "https://www.youtube.com/watch?v=demo0000001",
+      subtitles: [{ name: "Mira Vale" }],
+      time: "2026-02-01T08:00:00.000Z",
+    });
+    return new File([JSON.stringify(history)], "watch-history.json");
+  });
+});
 
 applySession();
 if (session() !== "elsewhere") void openPopup();

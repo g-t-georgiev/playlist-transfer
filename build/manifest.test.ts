@@ -18,6 +18,9 @@ test("tells Firefox users that playlists are sent to YouTube", () => {
   );
 });
 
-test("asks for access to YouTube only", () => {
+test("asks for access to YouTube only, and to the Wayback Machine when it's used", () => {
   expect(createManifest("chromium").host_permissions).toEqual(["https://www.youtube.com/*"]);
+  expect(createManifest("firefox").optional_host_permissions).toEqual([
+    "https://web.archive.org/*",
+  ]);
 });

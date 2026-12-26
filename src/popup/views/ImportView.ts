@@ -1,5 +1,5 @@
 import { PlaylistFile } from "../../core/PlaylistFile.ts";
-import type { PlaylistDraft } from "../../core/playlist.ts";
+import type { Playlist, PlaylistDraft } from "../../core/playlist.ts";
 import {
   subjectOf,
   type ImportRequest,
@@ -81,7 +81,7 @@ export class ImportView implements Component {
     this.element.replaceChildren(message);
   }
 
-  #showReview(draft: PlaylistDraft, fileName: string, error?: string): void {
+  #showReview(draft: PlaylistDraft | Playlist, fileName: string, error?: string): void {
     this.#isBusy = true;
     const form = new ReviewForm(this.#ports, {
       draft,
@@ -139,7 +139,7 @@ export class ImportView implements Component {
     const message = createMessage(stopped ? "warning" : "check", heading, text, [
       createButton("Open playlist", "primary", () => {
         void this.#ports.importer.dismiss();
-        this.#ports.openPlaylist(url);
+        this.#ports.openUrl(url);
       }),
       createButton("Import another", "link", () => {
         void this.#ports.importer.dismiss();

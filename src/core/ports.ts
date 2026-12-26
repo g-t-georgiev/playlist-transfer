@@ -1,13 +1,23 @@
-import type { Playlist, PlaylistDraft, PlaylistSummary, Privacy, Video } from "./playlist.ts";
+import type {
+  KnownVideo,
+  Playlist,
+  PlaylistDraft,
+  PlaylistSummary,
+  Privacy,
+  Video,
+} from "./playlist.ts";
 
 /** What the popup needs from the outside world. The extension and the demo each provide their own. */
 export interface PopupPorts {
   session: SessionProvider;
   library: PlaylistLibrary;
   importer: Importer;
+  videoSearch: VideoSearch;
+  videoArchive: VideoArchive;
   saveFile(name: string, contents: string): void;
   openSignIn(): void;
-  openPlaylist(url: string): void;
+  /** Opens a page in a new tab: a playlist, or a site to look up a lost video on. */
+  openUrl: (url: string) => void;
   /** Null shows a placeholder. */
   thumbnailUrl: (video: Video) => string | null;
 }
@@ -21,6 +31,22 @@ export interface SessionProvider {
 export interface PlaylistLibrary {
   list(): Promise<PlaylistSummary[]>;
   get(id: string, onProgress?: (loaded: number) => void): Promise<Playlist>;
+}
+
+/** Finds videos, e.g. another upload of one that was deleted. */
+export interface VideoSearch {
+  /** The first videos found, best match first. */
+  search(query: string): Promise<Video[]>;
+}
+
+/** Copies of video pages saved by others, which may still say what a deleted video was. */
+export interface VideoArchive {
+  /** Whether the browser already lets the extension reach the archive. */
+  readonly allowed: boolean;
+  /** Asks the browser for access, where it's needed. Call it straight from a click. */
+  allow(): Promise<boolean>;
+  /** What the newest copy that knew the video says, or null if none does. */
+  find(id: string): Promise<KnownVideo | null>;
 }
 
 export interface ImportRequest {

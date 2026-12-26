@@ -1,4 +1,10 @@
-import type { ListedVideo, PlaylistDetails, PlaylistSummary, Privacy } from "../core/playlist.ts";
+import type {
+  ListedVideo,
+  PlaylistDetails,
+  PlaylistSummary,
+  Privacy,
+  Video,
+} from "../core/playlist.ts";
 import { asArray, asText, at, findAll, runsText } from "./json.ts";
 import { YouTubeError } from "./YouTubeClient.ts";
 
@@ -93,16 +99,20 @@ function parseOwnVideo(video: unknown): ListedVideo {
   };
 }
 
+/** Seconds in a clock time like "1:02:03", or null if the text isn't one. */
+const clockSeconds = (text: string): number | null =>
+  /^\d+(:\d\d)+$/.test(text)
+    ? text.split(":").reduce((total, part) => total * 60 + Number(part), 0)
+    : null;
+
 function parseLockupVideo(lockup: unknown): ListedVideo {
   const title = lockupTitle(lockup);
-  const duration = badgeTexts(lockup).find((text) => /^\d+(:\d\d)+$/.test(text));
+  const duration = badgeTexts(lockup).find((text) => clockSeconds(text) !== null);
   return {
     id: asText(at(lockup, "contentId")),
     title: title || UNAVAILABLE_TITLE,
     channel: title ? metadataText(firstMetadataPart(lockup)) : "",
-    durationSeconds: duration
-      ? duration.split(":").reduce((total, part) => total * 60 + Number(part), 0)
-      : null,
+    durationSeconds: duration ? clockSeconds(duration) : null,
     // Deleted and private videos come without a title.
     available: title !== "",
   };
@@ -141,4 +151,27 @@ function parsePrivacy(response: unknown): Privacy {
   const unlisted = at(response, "microformat", "microformatDataRenderer", "unlisted");
   if (unlisted === true) return "unlisted";
   return unlisted === false ? "public" : "private";
+}
+
+/**
+ * The videos a search found, in order. Only plain results count: shelves of an
+ * artist's songs, mixes, channels and Shorts are left out.
+ */
+export function parseSearch(response: unknown): Video[] {
+  return findAll(at(response, "contents"), "itemSectionRenderer")
+    .flatMap((section) => asArray(at(section, "contents")))
+    .flatMap((item): Video[] => {
+      const video = at(item, "videoRenderer");
+      const id = asText(at(video, "videoId"));
+      const title = runsText(at(video, "title"));
+      if (!id || !title) return [];
+      return [
+        {
+          id,
+          title,
+          channel: runsText(at(video, "longBylineText")) || runsText(at(video, "ownerText")),
+          durationSeconds: clockSeconds(runsText(at(video, "lengthText"))),
+        },
+      ];
+    });
 }
