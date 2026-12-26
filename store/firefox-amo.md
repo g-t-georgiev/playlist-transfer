@@ -4,7 +4,8 @@ The listing on [addons.mozilla.org](https://addons.mozilla.org/developers/). Wit
 `store/sync-firefox.ts` sets it from this repository, so edit it here, not on the site:
 
 - From the text blocks below: name, summary, description, privacy policy and notes to reviewer.
-- From [`firefox-amo.json`](firefox-amo.json): categories, tags, homepage, license, and the
+- From [`firefox-amo.json`](firefox-amo.json): categories, tags, homepage, contributions URL
+  (GitHub Sponsors), license, and the
   experimental and payment flags.
 - From the manifest: the minimum Firefox and Firefox for Android versions.
 - From `CHANGELOG.md`: the version's release notes.

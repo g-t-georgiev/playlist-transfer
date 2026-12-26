@@ -3,7 +3,7 @@
  * runs it after `web-ext sign` has uploaded the version.
  *
  * - The add-on: name, summary and description (store/firefox-amo.md), and categories, tags,
- *   homepage, experimental and payment flags (store/firefox-amo.json).
+ *   homepage, contributions URL, experimental and payment flags (store/firefox-amo.json).
  * - Its privacy policy (store/firefox-amo.md).
  * - The version: license (store/firefox-amo.json), compatibility (the manifest's minimum
  *   versions), release notes (its CHANGELOG.md entries) and notes to reviewer.
@@ -77,6 +77,7 @@ await patch(`${addon}/`, {
   summary: localized(texts.summary),
   description: localized(texts.description),
   homepage: localized(settings.homepage),
+  contributions_url: settings.contributionsUrl,
   tags: settings.tags,
   is_experimental: settings.isExperimental,
   requires_payment: settings.requiresPayment,
