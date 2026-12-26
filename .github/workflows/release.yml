@@ -15,6 +15,7 @@ name: Release
 #   Chrome Web Store API enabled in its Google Cloud project and its email added in the
 #   Developer Dashboard), CHROME_PUBLISHER_ID and CHROME_EXTENSION_ID. The first version
 #   has to be uploaded in the Developer Dashboard: the API only takes updates.
+#   Setup steps: store/chrome-web-store.md
 
 on:
   push:

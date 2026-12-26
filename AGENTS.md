@@ -17,7 +17,7 @@ Conventional Commits. Scopes in use: `core`, `youtube`, `popup`, `background`, `
 
 - Never edit the version or `CHANGELOG.md` by hand. After each merge into `main`, release-please opens or updates a `chore(release): vX.Y.Z` pull request against it. Merging that one (with a merge commit) tags the version and creates the GitHub Release.
 - `feat` raises the minor version, `fix`, `perf` and `revert` the patch. Until 1.0.0, a breaking change raises the minor version too. Other types release nothing.
-- Each new release is built from its tag and submitted for review to Firefox Add-ons (`web-ext sign`) and the Chrome Web Store (`store/publish-chrome.ts`) by `release.yml`. A store whose secrets aren't set is skipped; `release.yml` lists them. To submit an existing release, run the workflow on `main` with its tag.
+- Each new release is built from its tag and submitted for review to Firefox Add-ons (`web-ext sign`) and the Chrome Web Store (`store/publish-chrome.ts`) by `release.yml`. A store whose secrets aren't set is skipped; `release.yml` lists them, and `store/chrome-web-store.md` explains the Chrome setup. To submit an existing release, run the workflow on `main` with its tag.
 - The Firefox listing follows `store/firefox-amo.md` and `store/firefox-amo.json`, and each version's release notes are its `CHANGELOG.md` entries: write `feat`, `fix`, `perf` and `revert` pull request titles for users. To update only the listing, run the workflow with `listing-only`.
 - Releases have no files attached, and there are no pre-releases. Where a skill says `extension/CHANGELOG.md` or mentions pre-releases, this section wins.
 
